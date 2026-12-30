@@ -1,0 +1,46 @@
+{
+  "parse": [
+    ["", []],
+    ["just text, no tags", []],
+    ["<lora:style:0.8>", [["style", 0.8, 0.8, true]]],
+    ["<lora:style>", [["style", 1, 1, true]]],
+    ["<lora:style:0.8:0.5>", [["style", 0.8, 0.5, true]]],
+    ["<lora:style:-1:.25>", [["style", -1, 0.25, true]]],
+    ["<LoRA: spaced name : 0.7 >", [["spaced name", 0.7, 0.7, true]]],
+    ["<lora:水彩 風/v1.5 [final] #2 100%:1>", [["水彩 風/v1.5 [final] #2 100%", 1, 1, true]]],
+    ["<lora:dir\\file.safetensors:0.6>", [["dir\\file.safetensors", 0.6, 0.6, true]]],
+    ["<lora:a:1> and <lora:b:2>", [["a", 1, 1, true], ["b", 2, 2, true]]],
+    ["// <lora:a:1> <lora:b:2>\r\n<lora:c:1>", [["a", 1, 1, false], ["b", 2, 2, false], ["c", 1, 1, true]]],
+    ["   //<lora:a:1>", [["a", 1, 1, false]]],
+    ["<lora:a:1> // <lora:b:1>", [["a", 1, 1, true], ["b", 1, 1, true]]],
+    ["<lora:0.8>", [["0.8", 1, 1, true]]],
+    ["<lora:v2:0.8:0.5:0.2>", [["v2:0.8", 0.5, 0.2, true]]],
+    ["<lora:a:b>", [["a:b", 1, 1, true]]],
+    ["<lora::1> <lora: > <lora:a:1", []]
+  ],
+  "format": [
+    [[], ""],
+    [[["a", 1, 1, true]], "<lora:a:1>"],
+    [[["a", 0.8, 0.8, true], ["b/c", -0.25, 0.5, false]], "<lora:a:0.8>\n// <lora:b/c:-0.25:0.5>"],
+    [[["a", 0.30000000000000004, 0.3, true]], "<lora:a:0.3>"],
+    [[["a", -0.00001, 100, true]], "<lora:a:0:100>"]
+  ],
+  "match": [
+    ["style", ["a.safetensors", "style.safetensors"], "style.safetensors", false],
+    ["style.safetensors", ["style.safetensors"], "style.safetensors", false],
+    ["style", ["sub\\style.safetensors"], "sub\\style.safetensors", false],
+    ["sub/style", ["style.safetensors", "sub\\style.safetensors"], "sub\\style.safetensors", false],
+    ["sub\\style", ["other/style.pt", "sub/style.pt"], "sub/style.pt", false],
+    ["style", ["a/style.pt", "style.pt"], "style.pt", false],
+    ["style", ["a/style.pt", "b/style.pt"], "a/style.pt", true],
+    ["old/style.pt", ["new/style.pt"], "new/style.pt", false],
+    ["Style", ["style.pt", "x/Style.pt"], "style.pt", false],
+    ["Style", ["a/style.pt", "x/Style.pt"], "x/Style.pt", false],
+    ["SDXL/ink", ["flux/ink.pt", "sdxl/ink.pt"], "sdxl/ink.pt", false],
+    ["SDXL/ink.pt", ["flux/ink.pt", "sdxl/ink.pt"], "sdxl/ink.pt", false],
+    ["STYLE", ["x/style.pt"], "x/style.pt", false],
+    ["flux.v1.5", ["flux.v1.5.safetensors", "flux.v1.safetensors"], "flux.v1.5.safetensors", false],
+    ["ink.pt", ["sdxl/ink.pt.safetensors", "sdxl/ink.safetensors"], "sdxl/ink.pt.safetensors", false],
+    ["gone", ["style.pt"], null, false]
+  ]
+}

@@ -1,0 +1,2 @@
+# Windows uses its own recycle bin call; nothing has to be installed there.
+send2trash; sys_platform != "win32"

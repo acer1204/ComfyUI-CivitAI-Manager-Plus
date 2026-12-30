@@ -1,0 +1,34 @@
+/* 瀏覽 CivitAI: two rows of tools above the wall of cards. */
+
+.browse-bar, .view[data-view="browse"] .toolbar.is-blank { gap: 12px; }
+.view[data-view="browse"] .toolbar.is-blank { height: calc(2 * var(--ctl) + 24px); }
+.browse-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; width: 100%; min-height: var(--ctl); }
+.browse-types { flex-wrap: nowrap; }
+.browse-types .chip { flex: none; }
+.browse-menus { display: flex; flex-wrap: wrap; gap: 8px; }
+/* Many base models make a long text; all of them are in its title. */
+.browse-menus .btn { max-width: 340px; }
+
+/* What is on its way or waits for a decision cannot be chosen again. */
+.view[data-view="browse"] .card:has(.card-main:is(.is-progress, .is-bad)) .card-check { display: none; }
+.view[data-view="browse"] .card:has(.card-main:is(.is-progress, .is-bad)) .card-badges { left: 8px; }
+
+/* The selection bar stands beside 全選; its button carries the number. */
+@media (min-width: 700px) {
+  .browse-bar .selbar { position: static; margin: 0; gap: 4px; flex-direction: row-reverse; padding: 0; background: none; border: 0; box-shadow: none; }
+  .browse-bar .selbar-info strong { position: absolute; clip-path: inset(50%); }
+  body:has(.view:not([hidden]) .browse-bar .selbar:not([hidden])) { --lift: 16px; }
+}
+
+@media (max-width: 699px) {
+  .browse-bar { gap: 6px; }
+  .browse-row { flex-wrap: nowrap; }
+  .browse-row:first-child { overflow-x: auto; scrollbar-width: none; margin-inline: -10px; padding-inline: 10px; width: calc(100% + 20px); }
+  .browse-menus, .browse-row .segmented { display: none; }
+  .browse-row .pager .btn { width: var(--ctl); padding: 0; }
+  .browse-row .pager .btn-label { display: none; }
+  .pane:has(.browse-bar .selbar:not([hidden])) .scroll { padding-bottom: 130px; }
+}
+
+/* Without cards the pager above is enough. */
+.view[data-view="browse"] .grid-box:has(> .state) + .pager { display: none; }

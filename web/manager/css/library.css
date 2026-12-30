@@ -1,0 +1,81 @@
+/* 模型庫 and 收藏 */
+
+.folders-head { display: flex; align-items: center; justify-content: space-between; height: 26px; margin: -2px 0 6px; padding-left: 8px; }
+.folders-head h2 { color: var(--muted); font-size: 12px; }
+/* In the sheet of a phone the title is there already: the button stands beside ✕. */
+.panel .folders-head { position: absolute; top: 17px; right: calc(8px + var(--ctl)); margin: 0; }
+.panel .folders-head h2 { display: none; }
+
+.library > .toolbar .slider { margin-left: 4px; }
+.library-folder, .library-kind { display: none; }
+
+/* ---- lines between the toolbar and the cards */
+
+.job, .banner, .conditions { flex: none; display: flex; align-items: center; gap: 12px; margin: 10px 16px 0; font-size: 13px; }
+.job, .banner { min-height: 40px; padding: 3px 4px 3px 14px; background: var(--s1); border: 1px solid var(--line); border-radius: var(--radius); }
+.job .progress { flex: none; width: 140px; }
+.job-count { flex: none; color: var(--accent-text); font-variant-numeric: tabular-nums; }
+.job-detail { flex: 1; min-width: 0; overflow: hidden; color: var(--muted); text-overflow: ellipsis; white-space: nowrap; }
+.banner > .icon { color: var(--accent-text); }
+.banner > span { flex: 1; min-width: 0; text-wrap: balance; }
+.conditions { flex-wrap: wrap; gap: 6px 8px; }
+.conditions .chip .icon { width: 12px; height: 12px; }
+.conditions .btn { --ctl: 26px; }
+
+/* ---- filter panel */
+
+.filter, .filter-facets { display: grid; gap: 16px; }
+.filter > .btn { justify-self: start; margin-left: -11px; }
+
+/* ---- 找重複檔案 */
+
+.duplicates-head { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+.duplicates-head h2 { flex: 1; font-size: 15px; }
+.duplicates-list { display: grid; gap: 22px; margin-top: 16px; }
+.duplicates-list h3 { margin-bottom: 8px; color: var(--muted); font-size: 13px; }
+/* The place tells the copies apart, so all of it is shown. */
+.duplicates-list .card-body { flex: 1; grid-template-rows: auto minmax(22px, 1fr) auto; }
+.duplicates-list .card-text { align-self: start; }
+.duplicates-list .card-facts { height: auto; }
+.duplicates-list .card-facts span { white-space: normal; overflow-wrap: anywhere; }
+
+/* ---- dialogs of files.js */
+
+/* With 依規則整理 only the model folder is a choice, and only when there are several. */
+.move-place.is-by-rule .picker > :not(.field) { display: none; }
+.task-progress { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 0 12px; }
+.task-progress .progress { grid-row: 2; }
+.task-progress .btn { grid-area: 1 / 2 / 3; }
+.task-now { overflow: hidden; font-size: 13px; text-overflow: ellipsis; white-space: nowrap; }
+
+.delete-choices { display: grid; gap: 6px; }
+.delete-choices h3 { color: var(--muted); font-size: 12.5px; font-weight: 400; }
+.delete-lost { padding: 8px 12px; background: var(--bad-soft); color: var(--bad-text); border-radius: var(--radius); font-size: 13px; }
+.delete-examples { display: grid; gap: 10px; max-height: 210px; overflow-y: auto; }
+.delete-examples label { display: flex; align-items: flex-start; gap: 10px; cursor: pointer; }
+.delete-examples input { margin-top: 2px; }
+.delete-examples small { display: block; color: var(--muted); }
+
+/* ---- phones: folder, type, order and 更多 in one row */
+
+@media (max-width: 699px) {
+  .library > .toolbar { flex-wrap: nowrap; }
+  .library > .toolbar > :is(.segmented, .slider, .spacer) { display: none; }
+  .library-folder, .library-kind { display: inline-flex; }
+  .library-folder { flex: 1 1 0; justify-content: flex-start; min-width: 0; }
+  .library-kind { flex: 0 1 auto; min-width: 0; }
+  .library-sort, .library-more { width: var(--ctl); padding: 0; }
+  /* Only the icon is seen; the text stays the name of the button. */
+  :is(.library-sort, .library-more) .btn-label { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); }
+
+  .job, .banner, .conditions { margin: 10px 10px 0; }
+  .job { flex-wrap: wrap; gap: 0 10px; }
+  .job .progress { order: 1; width: 100%; margin-bottom: 8px; }
+  .job-detail { display: none; }
+  .job .btn { margin-left: auto; }
+  .banner { flex-wrap: wrap; gap: 4px 8px; padding-left: 12px; }
+  .banner > span { flex-basis: 130px; }
+  .banner .btn-icon { margin-left: auto; }
+  .banner > .icon { display: none; }
+  .conditions .btn { --ctl: 36px; }
+}

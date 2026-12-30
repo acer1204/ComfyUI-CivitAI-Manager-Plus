@@ -1,0 +1,350 @@
+"""Model information in small files beside the model.
+
+<stem>.json is the file we write. It is shared with CivitAI-Manager-Plus and A1111, so every write
+reads the file first and keeps the keys we do not know. User edits live under "lmp" and always win.
+All functions are synchronous; callers use a thread and hold the lock of the model path for writes.
+"""
+
+import json
+import logging
+import os
+import re
+import struct
+from collections.abc import Mapping
+
+from .util import LmpError, MEDIA_EXTS, media_kind, read_json, write_json_atomic
+
+log = logging.getLogger("lora_manager_plus")
+
+MAIN = ".json"
+LORA_MANAGER = ".metadata.json"
+CIVITAI_INFO = ".civitai.info"
+METADATA_SUFFIXES = (MAIN, LORA_MANAGER, CIVITAI_INFO)
+PREVIEW_SUFFIXES = tuple(f".preview.{ext}" for ext in MEDIA_EXTS) + tuple(f".{ext}" for ext in MEDIA_EXTS)
+COMPANION_SUFFIXES = METADATA_SUFFIXES + (".txt", ".yaml") + PREVIEW_SUFFIXES
+
+CIVITAI_KEYS = ("sha256", "model_id", "version_id", "model_name", "version_name", "download_date", "published_at",
+                "trained_words", "tags", "base_model", "content_type", "creator", "nsfw_level", "file_id")
+USER_KEYS = ("base_model", "tags", "trained_words", "notes", "strength_model", "strength_clip", "own_cover")
+META_KEYS = CIVITAI_KEYS + ("base_model_source", "notes", "strength_model", "strength_clip", "user")
+
+MAX_HEADER = 10_000_000  # parsing one of this size stops the whole program for a second
+_A1111_BASE = {"SD1": "SD 1.5", "SD2": "SD 2.1", "SDXL": "SDXL 1.0"}
+
+
+# ---------------------------------------------------------------- reading
+
+def read_meta(model_path, siblings=None):
+    """Everything known about a model file, user edits first, then the sidecars, then its own header."""
+    main, meta = _without_edits(model_path, siblings)
+    for key, value in _from_a1111(main).items():
+        if meta[key] in (None, []):
+            meta[key] = value
+
+    user = main.get("lmp") if isinstance(main.get("lmp"), dict) else {}
+    meta["user"] = user
+    if meta["base_model"]:
+        meta["base_model_source"] = "civitai"
+    if _text(user.get("base_model")):
+        meta["base_model"], meta["base_model_source"] = _text(user["base_model"]), "user"
+    elif not meta["base_model"]:
+        meta["base_model"] = infer_base_model(read_safetensors_header(model_path))
+        meta["base_model_source"] = "header" if meta["base_model"] else None
+    for key in ("tags", "trained_words"):
+        if key in user:
+            meta[key] = _words(user[key])
+    if isinstance(user.get("notes"), str):
+        meta["notes"] = user["notes"]
+    for key in ("strength_model", "strength_clip"):
+        if _number(user.get(key)) is not None:
+            meta[key] = _number(user[key])
+    return meta
+
+
+def civitai_meta(model_path):
+    """The data of CivitAI without the edits of the user, to store it beside an equal file."""
+    return _without_edits(model_path)[1]
+
+
+def _without_edits(model_path, siblings=None):
+    """(what our own file says, the meta from it and from the files of other managers)"""
+    files = existing(os.path.splitext(model_path)[0], METADATA_SUFFIXES, siblings)
+    main = _read_object(files.get(MAIN))
+    meta = _from_main(main)
+    for suffix, convert in ((LORA_MANAGER, _from_lora_manager), (CIVITAI_INFO, _from_civitai_info)):
+        other = convert(_read_object(files.get(suffix)), os.path.basename(model_path))
+        # Data of another version (a wrong match that the user corrected) must not fill gaps.
+        foreign = meta["version_id"] and other.get("version_id") not in (None, meta["version_id"])
+        for key, value in other.items():
+            if meta[key] in (None, []) and not (foreign and key in CIVITAI_KEYS):
+                meta[key] = value
+    return main, meta
+
+
+def trained_words(model_path):
+    """Trigger words for the node: those of the user if he set any, else CivitAI's."""
+    return read_meta(model_path)["trained_words"]
+
+
+def companion_files(model_path, siblings=None):
+    """Existing files that belong to this stem. `siblings`: names in the folder, or {normcase(name): name}."""
+    return list(existing(os.path.splitext(model_path)[0], COMPANION_SUFFIXES, siblings).values())
+
+
+def find_preview(model_path, siblings=None):
+    path = next(iter(existing(os.path.splitext(model_path)[0], PREVIEW_SUFFIXES, siblings).values()), None)
+    return (path, media_kind(path)) if path else None
+
+
+def existing(stem, suffixes, siblings=None):
+    """{suffix: path} of the files <stem><suffix> that exist, in the order of `suffixes`."""
+    if siblings is None:
+        return {suffix: stem + suffix for suffix in suffixes if os.path.isfile(stem + suffix)}
+    if not isinstance(siblings, Mapping):
+        siblings = {os.path.normcase(name): name for name in siblings}
+    folder, name = os.path.split(stem)
+    key = os.path.normcase(name)
+    return {suffix: os.path.join(folder, siblings[key + suffix]) for suffix in suffixes if key + suffix in siblings}
+
+
+def _read_object(path):
+    if path is None:
+        return {}
+    try:
+        data = read_json(path)
+    except OSError as error:
+        log.warning("cannot read %s: %s", path, error)
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def _from_main(data):
+    meta = dict.fromkeys(META_KEYS)
+    for key in ("sha256", "model_name", "version_name", "download_date", "published_at", "base_model",
+                "content_type", "creator"):
+        meta[key] = _text(data.get(key))
+    for key in ("model_id", "version_id", "file_id"):
+        meta[key] = _id(data.get(key))
+    meta["nsfw_level"] = _level(data.get("nsfw_level"))
+    for key in ("tags", "trained_words"):
+        meta[key] = _words(data.get(key))
+    return meta
+
+
+def _from_lora_manager(data, file_name):
+    """<stem>.metadata.json of ComfyUI-Lora-Manager."""
+    version = _dict(data.get("civitai"))
+    meta = _from_version(version, file_name)
+    name = _text(data.get("model_name"))
+    tips = _dict(_parse(data.get("usage_tips")))
+    base_model = _text(data.get("base_model"))
+    meta.update({
+        # Without a CivitAI match that program stores the file name as model name.
+        "model_name": meta["model_name"] or (name if name != _text(data.get("file_name")) else None),
+        "sha256": _text(data.get("sha256")) or meta["sha256"],
+        "base_model": (base_model if base_model != "Unknown" else None) or meta["base_model"],
+        "tags": _words(data.get("tags")) or meta["tags"],
+        "creator": _text(_dict(version.get("creator")).get("username")),
+        "nsfw_level": _level(data.get("preview_nsfw_level")) or meta["nsfw_level"],
+        "notes": _text(data.get("notes")),
+        "strength_model": _number(tips.get("strength")),
+        "strength_clip": _number(tips.get("clip_strength")),
+    })
+    return meta
+
+
+def _from_civitai_info(data, file_name):
+    """<stem>.civitai.info: one raw CivitAI version."""
+    return _from_version(data, file_name)
+
+
+def _from_version(version, file_name):
+    model = _dict(version.get("model"))
+    raw_files = version.get("files")
+    files = [f for f in raw_files if isinstance(f, dict)] if isinstance(raw_files, list) else []
+    file = next((f for f in files if f.get("name") == file_name), None) or \
+        next((f for f in files if f.get("primary")), {})
+    return {
+        "sha256": _text(_dict(file.get("hashes")).get("SHA256")),
+        "file_id": _id(file.get("id")),
+        "model_id": _id(version.get("modelId")),
+        "version_id": _id(version.get("id")),
+        "model_name": _text(model.get("name")),
+        "version_name": _text(version.get("name")),
+        "content_type": _text(model.get("type")),
+        "base_model": _text(version.get("baseModel")),
+        "published_at": _text(version.get("publishedAt")),
+        "trained_words": _words(version.get("trainedWords")),
+        "tags": _words(model.get("tags")),
+        "nsfw_level": _level(version.get("nsfwLevel")),
+    }
+
+
+def _from_a1111(data):
+    return {
+        "trained_words": _words(data.get("activation text")),
+        "notes": _text(data.get("notes")),
+        "strength_model": _number(data.get("preferred weight")) or None,  # 0 means "not set" there
+        "base_model": _A1111_BASE.get(_text(data.get("sd version"))),
+    }
+
+
+# -- values of other programs are never trusted to have the right type
+
+def _dict(value):
+    return value if isinstance(value, dict) else {}
+
+
+def _parse(text):
+    try:
+        return json.loads(text) if isinstance(text, str) else None
+    except (ValueError, RecursionError):
+        return None
+
+
+def _text(value):
+    return (value.strip() or None) if isinstance(value, str) else None
+
+
+def _id(value):
+    if isinstance(value, str) and re.fullmatch(r"\d{1,15}", value):
+        value = int(value)
+    return value if isinstance(value, int) and not isinstance(value, bool) and 0 < value < 10 ** 15 else None
+
+
+def _level(value):
+    return value if isinstance(value, int) and not isinstance(value, bool) else None
+
+
+def _number(value):
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not abs(value) < 1e15:
+        return None
+    return value
+
+
+def _words(value):
+    if isinstance(value, str):
+        value = [value]
+    if not isinstance(value, list):
+        return []
+    cleaned = (item.strip().strip(",").strip() for item in value if isinstance(item, str))
+    return list(dict.fromkeys(item for item in cleaned if item))
+
+
+# ---------------------------------------------------------------- writing
+
+def write_civitai_meta(model_path, fields):
+    """Merge CivitAI values. A value of None never replaces a known one of the same version."""
+    path, data = _load_for_write(model_path)
+    known = data.get("version_id")
+    if known and fields.get("version_id") and _id(known) != fields["version_id"]:
+        for key in CIVITAI_KEYS:
+            if key != "download_date":  # belongs to the file, not to the version
+                data.pop(key, None)
+    data.update({key: fields[key] for key in CIVITAI_KEYS if fields.get(key) is not None})
+    _save(path, data)
+
+
+def write_user_meta(model_path, patch):
+    """Change user edits. None removes the edit, so CivitAI's value shows again."""
+    path, data = _load_for_write(model_path)
+    user = dict(_dict(data.get("lmp")))
+    for key in USER_KEYS:
+        if key in patch:
+            if patch[key] is None:
+                user.pop(key, None)
+            else:
+                user[key] = patch[key]
+    data["lmp"] = {**user, "schema": 1}
+    _save(path, data)
+
+
+def _load_for_write(model_path):
+    path = os.path.splitext(model_path)[0] + MAIN
+    try:
+        data = read_json(path)
+    except OSError as error:
+        log.warning("cannot read %s: %s", path, error)
+        data = None
+    if data is None and not os.path.lexists(path):
+        data = {}
+    if not isinstance(data, dict):
+        raise LmpError("sidecar_unreadable", f"{os.path.basename(path)} is not a JSON object", status=409,
+                       params={"name": os.path.basename(path)})
+    return path, data
+
+
+def _save(path, data):
+    try:
+        write_json_atomic(path, data)
+    except OSError as error:
+        log.warning("cannot write %s: %s", path, error)
+        raise LmpError("write_failed", str(error), status=500, params={"name": os.path.basename(path)}) from error
+
+
+# ---------------------------------------------------------------- safetensors header
+
+def read_safetensors_header(path):
+    """The JSON header as a dict. {} for other formats and damaged files."""
+    if os.path.splitext(path)[1].lower() not in (".safetensors", ".sft"):
+        return {}
+    try:
+        with open(path, "rb") as f:
+            length = struct.unpack("<Q", f.read(8))[0]
+            if length > MAX_HEADER:
+                return {}
+            header = json.loads(f.read(length))
+    except (OSError, ValueError, RecursionError, struct.error):
+        return {}
+    return header if isinstance(header, dict) else {}
+
+
+# Values written by kohya, musubi-tuner, ai-toolkit and the modelspec standard, letters and digits only.
+_ARCHITECTURES = (
+    ("stablediffusionxl", "SDXL 1.0"), ("sdxl", "SDXL 1.0"),
+    ("stablediffusionv1", "SD 1.5"), ("sdv1", "SD 1.5"), ("sd1", "SD 1.5"),
+    ("stablediffusionv2", "SD 2.1"), ("sdv2", "SD 2.1"), ("sd2", "SD 2.1"),
+    ("stablediffusion35", "SD 3.5"), ("sd35", "SD 3.5"), ("stablediffusion3", "SD 3"), ("sd3", "SD 3"),
+    ("flux1kontext", "Flux.1 Kontext"), ("fluxkontext", "Flux.1 Kontext"), ("flux1schnell", "Flux.1 S"),
+    ("flux1", "Flux.1 D"), ("flux2dev", "Flux.2 D"),
+    ("hunyuanvideo", "Hunyuan Video"), ("wan2", "Wan Video"), ("qwenimage", "Qwen"),
+    ("chroma", "Chroma"), ("lumina", "Lumina"), ("auraflow", "AuraFlow"), ("hidream", "HiDream"),
+    ("anima", "Anima"), ("minimaxh3", "MiniMax H3"),
+)
+# These are trained as SDXL; only the name of the training checkpoint tells them apart.
+_SDXL_FAMILIES = (("illustrious", "Illustrious"), ("noob", "NoobAI"), ("pony", "Pony"))
+
+
+def infer_base_model(header):
+    info = _dict(header.get("__metadata__"))
+    for key in ("ss_base_model_version", "modelspec.architecture"):
+        value = re.sub(r"[^a-z0-9]", "", str(info.get(key) or "").lower())
+        found = next((name for prefix, name in _ARCHITECTURES if value.startswith(prefix)), None)
+        if found == "SDXL 1.0":
+            checkpoint = str(info.get("ss_sd_model_name") or "").lower()
+            return next((name for word, name in _SDXL_FAMILIES if word in checkpoint), found)
+        if found:
+            return found
+    return None
+
+
+_TRAINING_FIELDS = {
+    "output_name": "ss_output_name", "trained_on": "ss_sd_model_name", "network_dim": "ss_network_dim",
+    "network_alpha": "ss_network_alpha", "resolution": "ss_resolution", "images": "ss_num_train_images",
+    "epochs": "ss_num_epochs", "steps": "ss_steps", "clip_skip": "ss_clip_skip", "comment": "ss_training_comment",
+}
+
+
+def training_fields(header, max_tags=30):
+    """The few header values a person can use, as text, plus the most frequent training tags."""
+    info = _dict(header.get("__metadata__"))
+    fields = {name: str(info[key]) for name, key in _TRAINING_FIELDS.items()
+              if info.get(key) not in (None, "", "None")}
+    counts = {}
+    for tags in _dict(_parse(info.get("ss_tag_frequency"))).values():
+        for tag, count in _dict(tags).items():
+            if _number(count) is not None and tag.strip():
+                counts[tag.strip()] = counts.get(tag.strip(), 0) + count
+    if counts:
+        fields["tags"] = sorted(counts, key=counts.get, reverse=True)[:max_tags]
+    return fields

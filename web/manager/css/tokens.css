@@ -1,0 +1,90 @@
+/* Colours and sizes. --accent fills surfaces and always carries --on-accent text; --accent-text and --accent-line
+   are for text and thin lines on the page, darker in the light theme so they stay readable. --field is the edge of
+   everything one can type into: 3:1 against what is around it. */
+:root {
+  color-scheme: dark;
+  --bg: #17181b;
+  --s1: #1f2125;
+  --s2: #292c32;
+  --s3: #343841;
+  --line: #363a42;
+  --line-strong: #565c68;
+  --field: #6e7582;
+  --text: #eceef2;
+  --text-2: #cfd3da;
+  --muted: #9aa1ad;
+  --accent: #f2c200;
+  --accent-hover: #ffd42e;
+  --on-accent: #1a1700;
+  --accent-text: #f2c200;
+  --accent-line: #f2c200;
+  --accent-soft: #3a3310;
+  --lilac: #b39ddb;
+  --on-lilac: #1c1330;
+  --ok: #4cc38a;
+  --on-ok: #06210f;
+  --ok-text: #4cc38a;
+  --bad: #f0716b;
+  --on-bad: #2a0705;
+  --bad-text: #f58a85;
+  --bad-soft: #3d2022;
+  --scrim: #0b0c0ec7;
+  --shadow: 0 10px 34px #000a, 0 2px 8px #0006;
+
+  /* On top of pictures, the same in both themes. */
+  --glass: #111216d9;
+  --on-glass: #eceef2;
+
+  --font: "Microsoft JhengHei UI", "Microsoft JhengHei", "PingFang TC", "Noto Sans TC", "Noto Sans CJK TC", system-ui, sans-serif;
+  --mono: Consolas, "Cascadia Mono", ui-monospace, Menlo, monospace;
+  --radius: 8px;
+  --radius-l: 12px;
+  --topbar: 56px;
+  --bottombar: 0px;
+  --ctl: 32px;
+  --row: 30px;
+  --gap: 12px;
+}
+
+:root[data-theme="light"] {
+  color-scheme: light;
+  --bg: #f3f4f6;
+  --s1: #ffffff;
+  --s2: #eceef2;
+  --s3: #dfe2e8;
+  --line: #d5d9e0;
+  --line-strong: #8d95a3;
+  --field: #7f8795;
+  --text: #1c1e22;
+  --text-2: #3a3f49;
+  --muted: #5a616d;
+  --accent-hover: #ffd42e;
+  --accent-text: #6f5700;
+  --accent-line: #b89200;
+  --accent-soft: #fdf0b8;
+  --lilac: #cfc0ec;
+  --ok: #4cc38a;
+  --ok-text: #14703f;
+  --bad: #c9372f;
+  --on-bad: #ffffff;
+  --bad-text: #b0281f;
+  --bad-soft: #fbe4e2;
+  --scrim: #1c1e2280;
+  --shadow: 0 10px 34px #1c1e2233, 0 2px 8px #1c1e221f;
+}
+
+/* Fingers need 44 px. */
+@media (max-width: 699px), (pointer: coarse) {
+  :root {
+    --ctl: 44px;
+    --row: 44px;
+  }
+}
+
+@media (max-width: 699px) {
+  :root {
+    --topbar: 48px;
+    --bottombar: calc(56px + env(safe-area-inset-bottom));
+    --gap: 10px;
+  }
+}

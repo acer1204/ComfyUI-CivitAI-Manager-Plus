@@ -1,0 +1,65 @@
+/* 下載: one line per model. Every column has a fixed width, so numbers can change without moving anything. */
+
+.dl { display: grid; gap: 20px; }
+.dl.is-offline { opacity: .55; }
+.dl.is-offline .dl-speed, .dl.is-offline .dl-eta { visibility: hidden; }
+.dl-summary { color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; }
+.dl-group > h2 { display: flex; align-items: baseline; gap: 8px; margin-bottom: 8px; font-size: 13.5px; }
+.dl-group > h2 small { color: var(--muted); font-weight: 400; }
+.dl-group[data-group="attention"] > h2 { color: var(--bad-text); }
+.dl-list { display: grid; gap: 8px; }
+
+.dl-row {
+  display: grid;
+  grid-template: "pic text state tools" auto / 48px minmax(0, 1fr) minmax(0, 430px) 176px;
+  align-items: center;
+  gap: 4px 16px;
+  min-height: 76px;
+  padding: 9px 10px;
+  background: var(--s1);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+.dl-row.is-skeleton { background: var(--s2); }
+.dl-row[data-status="attention"] { border-color: color-mix(in srgb, var(--bad) 60%, var(--line)); }
+
+.dl-pic { grid-area: pic; display: grid; place-items: center; width: 48px; height: 56px; overflow: hidden; background: var(--s2); border-radius: 6px; color: var(--muted); }
+.dl-pic img { width: 100%; height: 100%; object-fit: cover; }
+.dl-pic.is-blurred img { filter: blur(9px); scale: 1.3; }
+
+.dl-text { grid-area: text; min-width: 0; }
+.dl-name { display: flex; align-items: baseline; gap: 8px; }
+.dl-name > :first-child { min-width: 0; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dl-name button:hover { color: var(--accent-text); }
+.dl-name button:focus-visible { outline-offset: -2px; }
+.dl-name small { flex: none; max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dl-name small, .dl-facts, .dl-detail, .dl-outcome small { color: var(--muted); }
+.dl-facts { font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.dl-state { grid-area: state; min-width: 0; font-size: 13px; }
+.dl-numbers { display: grid; gap: 5px; font-variant-numeric: tabular-nums; }
+.dl-parts { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 4px; }
+.dl-parts > div:only-child { grid-column: 1 / -1; }
+.dl-parts span { display: block; margin-bottom: 5px; line-height: 18px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dl-parts .progress { height: 5px; }
+.dl-detail { display: grid; grid-template-columns: minmax(0, 1fr) 80px 94px; height: 18px; font-size: 12px; line-height: 18px; white-space: nowrap; }
+.dl-speed, .dl-eta { text-align: right; }
+.dl-outcome { display: flex; align-items: flex-start; gap: 8px; }
+.dl-outcome > .icon { margin-top: 2px; }
+.dl-outcome small { display: block; }
+.dl-outcome.is-done > .icon, .dl-outcome.is-done strong { color: var(--ok-text); }
+
+.dl-tools { grid-area: tools; display: flex; justify-content: flex-end; gap: 4px; }
+
+@media (max-width: 699px), (pointer: coarse) {
+  .dl-name button { position: relative; margin-block: -10px; padding-block: 10px; }
+}
+@media (max-width: 1000px) {
+  .dl-row { grid-template: "pic text tools" auto "pic state state" auto / 48px minmax(0, 1fr) auto; }
+}
+@media (max-width: 699px) {
+  .dl-row { grid-template: "pic text tools" auto "state state state" auto / 48px minmax(0, 1fr) auto; gap: 8px 10px; }
+  .dl-row[data-status="attention"] { grid-template: "pic text" auto "state state" auto "tools tools" auto / 48px minmax(0, 1fr); }
+  .dl-row[data-status="attention"] .btn-primary { flex: 1; }
+  .dl-summary { flex: 1 0 100%; }
+}
