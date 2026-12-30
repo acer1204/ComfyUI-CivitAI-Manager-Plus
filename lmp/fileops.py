@@ -624,7 +624,7 @@ def template_parts(template, entry):
     values = {
         "base_model": meta.get("base_model"), "author": meta.get("creator"), "model_name": meta.get("model_name"),
         "version_name": meta.get("version_name"), "type": meta.get("content_type"),
-        "first_tag": next(iter(meta.get("tags") or ()), None),
+        "first_tag": next(iter(meta.get("tags") or ()), None), "kind": sidecar.kind_of(meta.get("tags")),
     }
     parts = []
     for part in template.split("/"):

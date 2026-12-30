@@ -605,6 +605,40 @@ class Query(Case):
         await self.library.scan("loras")
         self.assertEqual(self.library.folders("loras")["tree"][1]["children"], [])
 
+    async def test_authors_and_kinds_below_the_base_models(self):
+        def about(base_model, creator, *tags):
+            return {"base_model": base_model, "creator": creator, "tags": list(tags)}
+
+        for root in self.env.roots("loras"):
+            shutil.rmtree(root)
+            os.makedirs(os.path.join(root, "empty"))
+        for name, civitai in {
+            "a": about("Pony", "Zoe", "detailed", "Style"), "b": about("Pony", "amy", "character"),
+            "c": about("Pony", "amy", "style", "tool"), "sub/d": about("Pony", None, "anime"),
+            "e": about("SD/XL", None, "base model"), "f": None,
+        }.items():
+            self.model(f"{name}.safetensors", civitai)
+        await self.library.scan("loras")
+
+        def tree(by):
+            found = self.library.folders("loras", by)
+            self.assertEqual(found["total"], 6)
+            return [(node["name"], node["count"], [(child["name"], child["count"]) for child in node["children"]])
+                    for node in found["tree"]]
+
+        self.assertEqual(tree("author"), [("Pony", 4, [("amy", 2), ("Zoe", 1), ("?", 1)]), ("SD\u2215XL", 1, []), ("?", 1, [])])
+        self.assertEqual(tree("kind"), [("Pony", 4, [("character", 1), ("style", 2), ("?", 1)]), ("SD\u2215XL", 1, []), ("?", 1, [])])
+        for by in ("author", "kind", "folder"):  # every row leads to as many models as it says
+            nodes = self.library.folders("loras", by)["tree"]
+            while nodes:
+                node = nodes.pop()
+                nodes.extend(node["children"])
+                self.assertEqual(len(self.library.query("loras", folder=node["path"], by=by)), node["count"], node["path"])
+        found = self.library.query("loras", folder="Pony/style", by="kind", search="zoe")
+        self.assertEqual([entry.stem for entry in found], ["a"])
+        self.assertEqual(self.library.facets("loras", folder="Pony/amy", by="author")["tags"],
+                         [{"name": "character", "count": 1}, {"name": "style", "count": 1}, {"name": "tool", "count": 1}])
+
     async def test_card_and_detail(self):
         entry = self.one("a/one.safetensors")
         card = json.loads(json.dumps(self.library.to_card(entry)))

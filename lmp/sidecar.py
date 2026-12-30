@@ -31,8 +31,18 @@ META_KEYS = CIVITAI_KEYS + ("base_model_source", "notes", "strength_model", "str
 
 IMPORTED = (True, "no_pictures", "unknown")  # what "imported" says when nothing is left to do now, see older.py
 
+# The tags that CivitAI sorts models by. Each model has one of them, at any place of the list. Its "base model" is not
+# here: nearly every checkpoint has that one, so it says nothing.
+KINDS = frozenset(("action", "animal", "assets", "background", "buildings", "celebrity", "character", "clothing",
+                   "concept", "objects", "poses", "style", "tool", "vehicle"))
+
 MAX_HEADER = 10_000_000  # parsing one of this size stops the whole program for a second
 _A1111_BASE = {"SD1": "SD 1.5", "SD2": "SD 2.1", "SDXL": "SDXL 1.0"}
+
+
+def kind_of(tags):
+    """What a model is for, "style" or "character", by its tags. None when they do not say it."""
+    return next((tag.lower() for tag in words_of(tags) if tag.lower() in KINDS), None)
 
 
 # ---------------------------------------------------------------- reading

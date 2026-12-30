@@ -26,10 +26,10 @@ import { editTags, setBaseModel } from "./data.js";
 import { createDuplicates } from "./duplicates.js";
 import { deleteModels, moveModels } from "./files.js";
 import { createFilterPanel } from "./filter.js";
-import { createFolders } from "./folders.js";
+import { createFolders, levelName } from "./folders.js";
 import { createJobs } from "./jobs.js";
 import { report } from "./report.js";
-import { countFilters, filtersOf, FLAGS, isBelow, NO_FILTERS, readState, writeState } from "./state.js";
+import { countFilters, filtersOf, FLAGS, GROUPINGS, isBelow, NO_FILTERS, readState, writeState } from "./state.js";
 
 const MAIN_CATEGORIES = ["loras", "checkpoints", "embeddings"];
 const SORTS = [
@@ -78,11 +78,14 @@ function createLibrary(root, ctx) {
     onEnd: refresh,
   });
   const folders = createFolders({
+    // Without a chosen folder the models stay the same, and so does the place in them.
+    onGroup: (by) => go({ by, folder: "", view: state.view, page: state.folder ? 1 : state.page }),
     onSelect: (folder) => go({ folder }),
-    menu: (folder) => [
+    // An author or a kind is no place on the disk. 重新整理 completes its models too.
+    menu: (folder) => (folder && state.by !== "folder" ? [] : [
       { label: t("repair"), icon: "images", write: true, run: () => startRepair({ category: state.category, folder }) },
       { label: t("library.updates.check"), icon: "update", write: true, run: () => jobs.checkUpdates({ category: state.category, folder }) },
-    ],
+    ]),
     onRenamed(from, to) {
       if (isBelow(state.folder, from)) go({ folder: to + state.folder.slice(from.length) });
     },
@@ -145,6 +148,7 @@ function createLibrary(root, ctx) {
     active = true;
     const next = state && !Object.keys(params).length ? state : readState(params);
     if (!keys.includes(next.category)) next.category = ui.get("library.category", keys[0]);
+    if (!next.by) next.by = GROUPINGS.find((by) => by === ui.get("library.by")) || GROUPINGS[0];
     const same = state !== null && JSON.stringify(state) === JSON.stringify(next);
     apply(next);
     setAddress(address());
@@ -165,11 +169,13 @@ function createLibrary(root, ctx) {
       if (before) selection.clear();
       answer = null;
     }
+    if (before?.by !== state.by) ui.set("library.by", state.by);
     // Duplicates are looked for in the whole category.
     const folder = state.view ? "" : state.folder;
-    folders.show(state.category, folder);
+    folders.show(state.category, state.by, folder);
+    const levels = folder.split("/");
     folderButton.querySelector(".btn-label").textContent =
-      folder.split("/").pop() || t("library.folder.all", { name: categoryLabel(state.category) });
+      levelName(state.by, levels.at(-1), levels.length) || t("library.folder.all", { name: categoryLabel(state.category) });
     sortButton.hidden = size.hidden = Boolean(state.view);
     ctx.setFilterCount(countFilters(state));
     if (filterPanel?.el.isConnected) filterPanel.refresh();
@@ -266,6 +272,7 @@ function createLibrary(root, ctx) {
     try {
       const found = await newest("models/cards", { category: state.category, id: answer.items.map((card) => card.id) });
       show({ ...answer, ...found });
+      if (state.by !== "folder") folders.load(); // the new data may name another author or kind
     } catch {
       // The next refresh tries again.
     }
@@ -334,8 +341,9 @@ function createLibrary(root, ctx) {
     }
     const name = categoryLabel(state.category);
     if (state.folder) {
+      const onDisk = state.by === "folder";
       return stateBox({
-        icon: "folder", title: t("library.empty.folder"), text: t("library.empty.folderText"),
+        icon: "folder", title: t(onDisk ? "library.empty.folder" : "library.empty.group"), text: onDisk && t("library.empty.folderText"),
         actions: [{ label: t("library.empty.showAll", { name }), run: () => go({ folder: "" }) }],
       });
     }

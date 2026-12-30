@@ -29,6 +29,7 @@ const { createEdits } = await import("../../web/manager/js/modal/edits.js");
 const { createModel } = await import("../../web/manager/js/modal/model.js");
 const { followTask } = await import("../../web/manager/js/library/tasks.js");
 const { placeNames } = await import("../../web/manager/js/library/files.js");
+const { filtersOf, readState, writeState } = await import("../../web/manager/js/library/state.js");
 const { config } = await import("../../web/manager/js/config.js");
 const { pickLang } = await import("../../web/manager/js/i18n.js");
 
@@ -97,6 +98,14 @@ test("a model folder that was added while this page was open", () => {
   config.categories = [{ key: "loras", roots: [{ path: "D:\\loras" }] }];
   const files = [{ root_index: 0, folder: "a" }, { root_index: 1, folder: "b" }];
   assert.deepEqual(files.map(placeNames("loras", files)), ["D:/loras/a", "b"]);
+});
+
+test("the address says what its folder is a path of", () => {
+  const byKind = readState({ category: "loras", by: "kind", folder: "Pony/style" });
+  assert.deepEqual(writeState(byKind), { category: "loras", by: "kind", folder: "Pony/style" });
+  assert.equal(filtersOf(byKind).by, "kind");
+  assert.equal(readState({ folder: "Pony" }).by, "folder"); // an address from before there was a choice
+  assert.equal(readState({ category: "loras", by: "x" }).by, ""); // the page takes the one used last
 });
 
 test("a task that starts while an older answer is on its way goes on", async () => {

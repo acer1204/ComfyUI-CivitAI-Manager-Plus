@@ -31,6 +31,11 @@ INDEX_VERSION = 2   # part of every signature: a higher number makes the next sc
 NEVER = float("-inf")
 CIVITAI_SITE = "https://civitai.red"
 
+# What the folder column can show below the base models, in place of the folders on the disk
+GROUPS = {"author": lambda meta: meta["creator"], "kind": lambda meta: sidecar.kind_of(meta["tags"])}
+UNKNOWN = "?"  # the level of a model of which this is not known
+NO_SLASHES = str.maketrans("/\\", "\u2215\u2216")
+
 
 @dataclass(slots=True, eq=False)
 class Entry:
@@ -414,16 +419,16 @@ class Library:
             entries.sort(key=_SORT_KEYS.get(sort, _SORT_KEYS["published"]), reverse=order == "desc")
         return entries
 
-    def _filter(self, category, *, folder="", recursive=True, search="", stem="", base_models=(), tags=(),
+    def _filter(self, category, *, folder="", by="folder", recursive=True, search="", stem="", base_models=(), tags=(),
                 tag_mode="all", favorites=False, updates=False, outdated=False, examples_missing=False, missing_info=False):
         entries = self.entries(category)
         pasted = search.strip(" \"'").replace("\\", "/")
         if is_model_file(pasted):  # a file name or a whole path, from the Explorer, a workflow or an error message
             search = os.path.splitext(pasted.rpartition("/")[2])[0]
         if folder or not recursive:
-            chosen = {name for name in {e.folder for e in entries}
-                      if in_folder(name, folder) and (recursive or in_folder(folder, name))}
-            entries = [e for e in entries if e.folder in chosen]
+            places = [_place(e, by) for e in entries]
+            chosen = {name for name in set(places) if in_folder(name, folder) and (recursive or in_folder(folder, name))}
+            entries = [e for e, place in zip(entries, places) if place in chosen]
         for word in search.casefold().split():
             entries = [e for e in entries if word in e.search]
         if stem:  # the file name in a LoRA list, with or without extension
@@ -462,12 +467,13 @@ class Library:
             tag_counts.update(entry.meta["tags"])
         return {"base_models": _facet(base_counts, base_models), "tags": _facet(tag_counts, tags)}
 
-    def folders(self, category):
+    def folders(self, category, by="folder"):
         """Folder tree with recursive counts; the same relative path in several roots is one folder.
 
-        On Windows it is the same path in any letter case.
+        On Windows it is the same path in any letter case. by "author" or "kind": the same tree, with those of each base
+        model in place of the folders. `folder` of query() takes its paths together with the same `by`.
         """
-        counts = Counter(e.folder for e in self.entries(category))
+        counts = Counter(_place(e, by) for e in self.entries(category))
         nodes = {"": {"path": "", "name": "", "count": 0, "children": []}}
 
         def node(path):
@@ -480,14 +486,17 @@ class Library:
                 above["children"].append(nodes[key])
             return nodes[key]
 
-        for path in sorted({*counts, *(rel for rels in self._folders[category].values() for rel in rels)}):
+        on_disk = self._folders[category].values() if by == "folder" else ()
+        for path in sorted({*counts, *(rel for rels in on_disk for rel in rels)}):
             node(path)
         for path, count in counts.items():
             while path:
                 node(path)["count"] += count
                 path = path.rpartition("/")[0]
         for entry in nodes.values():
-            entry["children"].sort(key=lambda child: child["name"].casefold())
+            entry["children"].sort(key=lambda child: (child["name"] == UNKNOWN, child["name"].casefold()))
+            if by != "folder" and entry["path"] and [child["name"] for child in entry["children"]] == [UNKNOWN]:
+                entry["children"] = []  # a branch that tells nothing
         return {"tree": nodes[""]["children"], "root_count": counts[""], "total": sum(counts.values())}
 
     # ------------------------------------------------------------ state from other modules
@@ -568,6 +577,14 @@ class Library:
             "companions": [os.path.basename(path) for path in sidecar.companion_files(entry.path)],
             "sha256": entry.meta["sha256"],
         }
+
+
+def _place(entry, by):
+    """Where the tree of folders() has a model: its folder, or its base model and then its author or kind."""
+    if by not in GROUPS:
+        return entry.folder
+    levels = entry.meta["base_model"], GROUPS[by](entry.meta)
+    return "/".join((text or "").translate(NO_SLASHES).strip() or UNKNOWN for text in levels)
 
 
 _SORT_KEYS = {

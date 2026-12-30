@@ -131,7 +131,7 @@ export function createJobs({ show, onEnd }) {
     showRepair,
     renew,
     resume,
-    checkUpdates: (target, category = target.category) => start("updates/check", target, { category, folder: target.folder || "" }),
+    checkUpdates: (target, category = target.category) => start("updates/check", target, { category, folder: target.folder || "", ...(target.folder && { by: "folder" }) }),
     compareFiles: (category) => start("duplicates/scan", { category }),
     running: (kind) => tasks.some((task) => task.kind === kind),
   };

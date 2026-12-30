@@ -462,6 +462,10 @@ class Move(Base):
 
         self.assertEqual(parts("{base_model}/{author}", base_model="Pony"), ["Pony"])
         self.assertEqual(parts("LoRA {type}/{first_tag}", tags=["style", "x"]), ["LoRA", "style"])
+        self.assertEqual(parts("{base_model}/{kind}", base_model="Pony", tags=["detailed", "Style", "tool"]), ["Pony", "style"])
+        self.assertEqual(parts("{base_model}/{kind}", base_model="Pony", tags=["base model", "anime"]), ["Pony"])
+        self.assertEqual(parts("{base_model}/{kind}", base_model="Pony", tags=[None, {"name": "tool"}, " Style "]),
+                         ["Pony", "style"])
         self.assertEqual(parts("{model_name} - {version_name}", model_name="con", version_name="v1."), ["con - v1"])
         self.assertEqual(parts("{author}", creator="..hidden/../"), ["hidden_.._"])
         self.assertEqual(parts("{author}", creator="{base_model}\\1", base_model="x"), ["{base_model}_1"])

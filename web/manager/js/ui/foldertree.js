@@ -1,6 +1,8 @@
-// createFolderTree({id, label, rootLabel, onSelect(path), menu(node)}) → {el, setData(folders), select(path), rename(from, to)}
+// createFolderTree({id, label, rootLabel, look(node, level), onSelect(path), menu(node)})
+//   → {el, setData(folders), select(path), rename(from, to)}
 //   setData takes the answer of GET folders: {tree:[{path, name, count, children}], total}. The first row stands for
 //   everything (path ""). menu(node) returns menu items for ⋯ and the right click (optional; node of the root: path "").
+//   look(node, level) → {name, icon} when a row shows something else than a folder; the level of the first ones is 1.
 //   Open branches are remembered in the browser under `id`; rename() keeps them open under the new path.
 //   Keys: ↑ ↓ move, → ← open and close, Enter selects.
 
@@ -9,7 +11,9 @@ import { num } from "../i18n.js";
 import { ui } from "../store.js";
 import { contextMenu, moreButton } from "./menu.js";
 
-export function createFolderTree({ id, label, rootLabel, onSelect, menu }) {
+const asFolder = ({ name }) => ({ name, icon: "folder" });
+
+export function createFolderTree({ id, label, rootLabel, look = asFolder, onSelect, menu }) {
   const el = h("div", { class: "tree", role: "tree", aria: { label } });
   const open = new Set(ui.get(`tree.${id}`, []));
   let data = { tree: [], total: 0 };
@@ -33,8 +37,10 @@ export function createFolderTree({ id, label, rootLabel, onSelect, menu }) {
 
   function row(node, level) {
     const branch = node.children.length > 0;
+    const shown = node.path ? look(node, level) : asFolder(node);
     const item = h("div", {
-      class: "tree-row", role: "treeitem", tabindex: -1, dataset: { path: node.path }, title: node.path || null,
+      class: "tree-row", role: "treeitem", tabindex: -1, dataset: { path: node.path },
+      title: node.path ? (look === asFolder ? node.path : shown.name) : null,
       style: { "--level": level - 1 },
       aria: {
         level, selected: String(node.path === selected), expanded: branch ? String(open.has(node.path)) : null,
@@ -43,10 +49,10 @@ export function createFolderTree({ id, label, rootLabel, onSelect, menu }) {
     },
     h("span", { class: "tree-arrow", on: { click: (event) => { event.stopPropagation(); if (branch) toggle(node.path); } } },
       branch && icon("chevron-right")),
-    icon("folder"),
-    h("span", { class: "tree-name" }, node.name),
+    icon(shown.icon),
+    h("span", { class: "tree-name" }, shown.name),
     h("span", { class: "tree-count" }, num(node.count)));
-    if (menu) {
+    if (menu?.(node).length) {
       const items = () => menu(node);
       const more = moreButton(items, { tabindex: -1 });
       more.addEventListener("click", (event) => event.stopPropagation());

@@ -13,6 +13,8 @@ import helpers
 from aiohttp import web
 from aiohttp.test_utils import TestClient, TestServer
 
+from lmp.util import InstanceLock
+
 
 class FakeServer:
     """The members of PromptServer that the manager uses."""
@@ -126,6 +128,25 @@ class Package(unittest.IsolatedAsyncioTestCase):
             self.paths.folder_names_and_paths["loras"][0].append(self.base)
             self.assertEqual(env.roots("loras"), [self.loras, self.base])
             await services.close()
+
+    async def test_installed_twice(self):
+        load_package()
+        with self.assertLogs("lora_manager_plus", "ERROR") as logs:
+            self.assertTrue(load_package().NODE_CLASS_MAPPINGS)
+        self.assertIn("installed twice", logs.output[0])
+        self.assertEqual([route.path for route in self.server.routes].count("/loras-plus"), 1)
+        start, = [handler for handler in self.server.app.on_startup if handler.__name__ == "start"]
+        services = start.__closure__[0].cell_contents
+
+        # Version 0.1.0 adds its page all the same, and then wants the data folder.
+        self.server.routes.get("/loras-plus")(lambda request: None)
+        with self.assertLogs("lora_manager_plus", "ERROR") as logs:
+            await start(self.server.app)
+        self.assertIn("installed twice", logs.output[0])
+        self.assertFalse(InstanceLock(os.path.join(services.env.data_dir, "lmp.lock")).acquire())
+        await services.ready()
+        self.assertTrue(services.owner)
+        await services.close()
 
     async def test_the_node_loads_even_when_the_page_cannot(self):
         del self.paths.models_dir

@@ -18,7 +18,7 @@ CATEGORIES = {
 DEFAULTS = {
     "civitai_api_key": "",
     "nsfw_mode": "hide",
-    "path_template": "{base_model}/{author}",
+    "path_template": "{base_model}/{kind}",
     "max_concurrent": 2,
     "examples_dir": "",
     "page_size": 100,
@@ -26,7 +26,9 @@ DEFAULTS = {
     "import_on_check": True,
 }
 CHOICES = {"nsfw_mode": ("hide", "blur", "show"), "page_size": (20, 50, 100)}
-TEMPLATE_TOKENS = ("base_model", "author", "model_name", "version_name", "type", "first_tag")
+TEMPLATE_TOKENS = ("base_model", "author", "model_name", "version_name", "type", "first_tag", "kind")
+FORMAT = 2  # of settings.json
+OLD_RULE = "{base_model}/{author}"  # the default before that; format 1 kept it with the first setting that was changed
 KEY_ENV = ("CIVITAI_API_TOKEN", "CIVITAI_API_KEY", "CIVITAI_TOKEN")
 
 
@@ -60,6 +62,8 @@ class Settings:
 
     def _take(self, raw):
         raw = raw if isinstance(raw, dict) else {}
+        if "format" not in raw and raw.get("path_template") == OLD_RULE:
+            raw = {**raw, "path_template": DEFAULTS["path_template"]}
         values = dict(DEFAULTS)
         for key in DEFAULTS:
             if key in raw:
@@ -103,7 +107,7 @@ class Settings:
         return "", None
 
     def _save(self, values, access):
-        data = dict(values)
+        data = {"format": FORMAT, **values}
         if access:
             data["access"] = access
         write_json_atomic(self._path, data, private=True)

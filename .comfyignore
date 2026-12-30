@@ -1,0 +1,4 @@
+# Not part of the package in the Comfy Registry
+.github/
+docs/
+tests/

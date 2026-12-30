@@ -239,7 +239,7 @@ class Transfer(DownloadCase):
         row = await self.start()
         self.assertEqual((row["name"], row["type"], row["base_model"]), ("模型 A", "LORA", "SDXL 1.0"))
         await until(lambda: row["installed_id"] and row["examples"])
-        path = self.rig.path("SDXL 1.0", "作者", "水彩 #1.safetensors")
+        path = self.rig.path("SDXL 1.0", "style", "水彩 #1.safetensors")
         self.assertEqual(row["_path"], path)
         self.assertEqual(self.read(row), data)
 
@@ -747,7 +747,7 @@ class Life(DownloadCase):
 
     async def test_foreign_file_is_never_touched(self):
         self.client.add(1, [self.version(11, self.file("model.safetensors", content(29), 5))])
-        foreign = Path(self.rig.path("SDXL 1.0", "作者", "Model.ckpt"))
+        foreign = Path(self.rig.path("SDXL 1.0", "style", "Model.ckpt"))
         foreign.parent.mkdir(parents=True)
         if os.name != "nt":
             foreign = foreign.with_name("model.ckpt")

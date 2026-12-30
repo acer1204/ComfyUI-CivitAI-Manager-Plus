@@ -328,7 +328,7 @@ class Downloads:
         links = self.library.links(category, root_index)
         target = await asyncio.to_thread(join_inside, roots[root_index], parts, links)
         path = await asyncio.to_thread(
-            _free_path, target, _file_name(file), version["id"], self._reserved(), row["id"])
+            _free_path, target, _file_name(file), version["id"], self._reserved(), row["id"], self._known(category))
         row.update(file_name=os.path.basename(path), _path=path, _part=_part_path(path, row["id"]))
         return row
 
@@ -340,6 +340,16 @@ class Downloads:
         """Stems that unfinished downloads will use."""
         return {_stem_key(row["_path"]) for row in self.activity.rows()
                 if row["kind"] == "download" and row["status"] != "done" and row["id"] != but}
+
+    def _known(self, category):
+        """Does a model in any folder have this stem? <lora:stem> in a workflow has to go on meaning that file."""
+        entries = self.library.entries(category)
+
+        def known(stem):
+            wanted = stem.casefold()
+            return any(entry.stem.casefold() == wanted and (entry.offline or os.path.exists(entry.path))
+                       for entry in entries)
+        return known
 
     # ------------------------------------------------------------ folders that get another name
 
@@ -548,7 +558,8 @@ class Downloads:
         path = row["_path"]
         while not placed:
             path = await asyncio.to_thread(_free_path, os.path.dirname(row["_path"]), row["file_name"],
-                                           row["version_id"], self._reserved(but=row["id"]), row["id"])
+                                           row["version_id"], self._reserved(but=row["id"]), row["id"],
+                                           self._known(row["category"]))
             self.activity.patch(row["id"], file_name=os.path.basename(path), _path=path)
             async with self.library.locks.hold(path):
                 try:
@@ -739,8 +750,9 @@ def _stem_key(path):
     return os.path.normcase(os.path.splitext(os.path.abspath(path))[0])
 
 
-def _free_path(folder, file_name, version_id, reserved, row_id):
-    """A path in the folder whose stem no other model, download or left-over sidecar uses."""
+def _free_path(folder, file_name, version_id, reserved, row_id, known=lambda stem: False):
+    """A path in the folder whose stem no other model, download or left-over sidecar uses. `known` tells which stems
+    the models in other folders have."""
     stem, ext = os.path.splitext(file_name)
     if os.name == "nt":
         room = MAX_WINDOWS_PATH - len(os.path.abspath(_part_path(os.path.join(folder, ext), row_id))) - 12
@@ -753,7 +765,7 @@ def _free_path(folder, file_name, version_id, reserved, row_id):
     for number in itertools.count():
         name = (stem, f"{stem}_v{version_id}", f"{stem}_v{version_id}_{number}")[min(number, 2)]
         path = os.path.join(folder, name + ext)
-        if os.path.normcase(name) not in models and _stem_key(path) not in reserved \
+        if os.path.normcase(name) not in models and _stem_key(path) not in reserved and not known(name) \
                 and not _left_over(path, names, version_id):
             check_new_path(_part_path(path, row_id))
             return path

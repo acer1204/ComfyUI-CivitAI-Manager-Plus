@@ -143,6 +143,7 @@ class Files(unittest.TestCase):
     def test_instance_lock(self):
         first, second = util.InstanceLock(self.path("l")), util.InstanceLock(self.path("l"))
         self.assertTrue(first.acquire())
+        self.assertTrue(first.acquire())
         self.assertFalse(second.acquire())
         first.release()
         self.assertTrue(second.acquire())
@@ -168,6 +169,18 @@ class Files(unittest.TestCase):
             again.update({"civitai_api_key": ""})
         with mock.patch.dict(os.environ, {"CIVITAI_API_TOKEN": "e"}, clear=True):
             self.assertEqual(again.api_key(), ("e", "env"))
+
+    def test_default_rule_of_the_first_version(self):
+        """That version kept every default with the first setting that was changed."""
+        by_author, path = "{base_model}/{author}", self.path("settings.json")
+        for saved, expected in (({"path_template": by_author, "page_size": 20}, DEFAULTS["path_template"]),
+                                ({"path_template": "{author}", "page_size": 20}, "{author}"),
+                                ({"path_template": "", "page_size": 20}, "")):
+            util.write_json_atomic(path, saved)
+            settings = Settings(self.dir)
+            self.assertEqual((settings.get("path_template"), settings.get("page_size")), (expected, 20))
+        settings.update({"path_template": by_author})  # now somebody has chosen it
+        self.assertEqual(Settings(self.dir).get("path_template"), by_author)
 
     def test_a_setting_and_the_password_at_the_same_time(self):
         settings, real = Settings(self.dir), config.write_json_atomic

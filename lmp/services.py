@@ -54,6 +54,13 @@ class Services:
 
     # ------------------------------------------------------------ life
 
+    async def claim(self):
+        """Take the data folder at once. A second copy of this pack in the same ComfyUI would lock out the page."""
+        try:
+            await asyncio.to_thread(self._lock.acquire)
+        except OSError:
+            pass  # ready() tries again and says why
+
     def start_soon(self):
         """Start in the background. Unfinished downloads continue without anybody opening the page."""
         async def start():

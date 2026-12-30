@@ -26,6 +26,18 @@ class Plan(DownloadCase):
         big = self.file(f"{version_id} fp32.safetensors", content(version_id + 100), version_id * 10 + 1, primary=False)
         return self.version(version_id, small, big)
 
+    async def test_a_name_in_a_workflow_keeps_its_file(self):
+        self.client.add(1, [self.version(11, self.file("a.safetensors", content(1), 5)),
+                            self.version(12, self.file("A.safetensors", content(2), 6)),
+                            self.version(13, self.file("a.safetensors", content(3), 7))])
+        old = await self.start(1, 11, folder="SDXL 1.0/作者")
+        await self.finished(old)
+        new = await self.start(1, 12)
+        await self.finished(new)
+        self.assertEqual(new["_path"], self.rig.path("SDXL 1.0", "style", "A_v12.safetensors"))
+        os.remove(old["_path"])  # the name is free again, although the library does not know it yet
+        self.assertEqual((await self.start(1, 13))["file_name"], "a.safetensors")
+
     async def test_several_files(self):
         self.client.add(1, [self.two_files(11), self.two_files(12)])
         result = await self.add((1, 11))
@@ -119,7 +131,7 @@ class Plan(DownloadCase):
         extra = self.rig.env.add_root("loras", "Lora 2")
         plan = await self.downloads.resolve(1)
         self.assertEqual((plan["version_id"], plan["category"], plan["folder"], plan["root_index"], plan["file_id"]),
-                         (12, "loras", "SDXL 1.0", 0, 6))
+                         (12, "loras", "SDXL 1.0/style", 0, 6))
         self.assertEqual([root["name"] for root in plan["roots"]], ["loras", "Lora 2"])
         row = await self.start(1, 11, root_index=1, folder="自選/x")
         self.assertEqual(row["_path"], os.path.join(extra, "自選", "x", "a.safetensors"))

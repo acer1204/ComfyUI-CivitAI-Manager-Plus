@@ -20,7 +20,7 @@ import helpers
 from aiohttp.test_utils import TestClient, TestServer
 from mock_civitai import MockCivitai, picture
 
-from lmp import access, civitai, downloader, examples, fileops, routes, trash, workflow
+from lmp import __version__, access, civitai, downloader, examples, fileops, routes, trash, workflow
 from lmp import services as services_module
 from lmp.services import Services
 from lmp.sidecar import read_meta
@@ -242,7 +242,7 @@ class WhoMayDoWhat(Case):
         self.assertEqual((config["access"], config["has_password"]), ("full", True))
 
         self.page.session.session.cookie_jar.clear()
-        self.assertEqual(await page.get("config"), {"ok": True, "version": "0.1.0", "access": "login"})
+        self.assertEqual(await page.get("config"), {"ok": True, "version": __version__, "access": "login"})
         allowed = ("config", "access/login")
         await self.everything(lambda method, path: None if path in allowed else "login_needed", {"X-LMP": "1"})
         self.assertEqual(await page.error("access/login", {"password": "wrong"}, 403), "wrong_password")
@@ -451,6 +451,15 @@ class Models(Case):
         for bad in ({"page": "x"}, {"page_size": "-1"}, {"favorites": "maybe"}):
             self.assertEqual((await page.get("models", 400, category="loras", **bad))["error"], "bad_request")
 
+        folders = await page.get("folders", category="loras", by="author")
+        for branch in folders["tree"]:
+            for path in ("models", "models/ids"):
+                found = await page.get(path, category="loras", by="author", folder=branch["path"])
+                self.assertEqual(found["total"] if path == "models" else len(found["ids"]), branch["count"])
+        self.assertEqual((sum(branch["count"] for branch in folders["tree"]), folders["total"]), (6, 6))
+        for path in ("models", "models/ids", "folders", "facets"):
+            self.assertEqual((await page.get(path, 400, category="loras", by="size"))["error"], "bad_request")
+
     async def test_one_model(self):
         id = self.model("a.safetensors", 1, {"model_id": 5, "version_id": 6, "model_name": "Name", "trained_words": ["x"]}, cover=True)
         other = self.model("b.safetensors", 2)
@@ -567,7 +576,7 @@ class Models(Case):
         moved = [pair["id"] for pair in task["result"]["moved"]]
         self.assertEqual((await page.get("models/ids", category="loras", folder="一", order="asc", sort="name"))["ids"], moved)
         task = await page.task((await page.post("models/move", {"ids": moved[:1], "root_index": 0, "use_template": True}))["task"])
-        self.assertTrue(os.path.exists(os.path.join(self.root, "Pony", "作者", "m0.safetensors")))
+        self.assertTrue(os.path.exists(os.path.join(self.root, "Pony", "m0.safetensors")))  # "new" is no kind
         for bad, code in (({"ids": []}, "bad_request"), ({"ids": moved[1:], "root_index": "0"}, "bad_request"),
                           ({"ids": moved[1:], "root_index": 0, "folder": "../x"}, "bad_name")):
             self.assertEqual(await page.error("models/move", bad), code)
@@ -855,7 +864,7 @@ class Downloads(Case):
         self.assertEqual((answer["added"], len(answer["choose"][0]["files"])), ([], 2))
         plan = await page.post("downloads/resolve", {"ref": "civitai.com/api/download/models/1001"})
         self.assertEqual([plan[key] for key in ("model_id", "version_id", "category", "root_index", "folder")],
-                         [100, 1001, "loras", 0, "SDXL 1.0/artist"])
+                         [100, 1001, "loras", 0, "SDXL 1.0/style"])
         plan = await page.post("downloads/resolve", {**item, "file_id": second.id, "category": "checkpoints"})
         self.assertEqual((plan["file_id"], plan["category"], plan["roots"][0]["path"]),
                          (second.id, "checkpoints", self.env.roots("checkpoints")[0]))
@@ -1148,7 +1157,7 @@ class EndToEnd(Case):
         added = await page.post("downloads/add", {"items": [{"model_id": card["model_id"], "version_id": card["version_id"]}]})
         row = await page.finished(added["added"][0]["id"])
 
-        folder = Path(self.root, "SDXL 1.0", "artist")
+        folder = Path(self.root, "SDXL 1.0", "style")
         model = folder / "water1001.safetensors"
         self.assertEqual(model.read_bytes(), content(1))
         self.assertEqual({path.name for path in folder.iterdir()},

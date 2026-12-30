@@ -1,14 +1,16 @@
-// What the library shows, and its address: #library?category=loras&folder=SDXL+1.0&updates=1&tag=style|anime&page=2
+// What the library shows, and its address: #library?category=loras&by=folder&folder=SDXL+1.0&updates=1&tag=style|anime&page=2
 //
-// state = {category, folder, search, page, view, base_models: [], tags: [], favorites, updates, outdated,
+// state = {category, by, folder, search, page, view, base_models: [], tags: [], favorites, updates, outdated,
 //          examples_missing, missing_info}
-//   category "" = the one used last · view: "" the card wall, "duplicates" the groups of equal files
+//   category "" = the one used last, and so is by "" · view: "" the card wall, "duplicates" the groups of equal files
+//   by: what the folder column shows and `folder` is a path of. "folder", or "author" or "kind" below the base models
 // readState(params) / writeState(state)   from and to the parameters of the address
 // filtersOf(state)                        parameters for GET models, models/ids and facets
 // NO_FILTERS                              a patch that removes every condition of the filter panel
 // countFilters(state)
 // isBelow(folder, other)                  is it this folder, or one inside of it
 
+export const GROUPINGS = ["folder", "author", "kind"];
 export const FLAGS = ["favorites", "updates", "outdated", "examples_missing", "missing_info"];
 export const NO_FILTERS = { base_models: [], tags: [], ...Object.fromEntries(FLAGS.map((name) => [name, false])) };
 
@@ -19,6 +21,7 @@ const list = (text) => (text ? text.split(LIST_SIGN) : []);
 export function readState(params) {
   return {
     category: params.category || "",
+    by: GROUPINGS.includes(params.by) ? params.by : params.folder ? "folder" : "",
     folder: params.folder || "",
     search: params.search || "",
     page: Number.parseInt(params.page, 10) || 1,
@@ -32,6 +35,7 @@ export function readState(params) {
 export function writeState(state) {
   const params = {
     category: state.category,
+    by: state.by,
     folder: state.folder,
     search: state.search,
     base_model: state.base_models.join(LIST_SIGN),
@@ -46,6 +50,7 @@ export function writeState(state) {
 export function filtersOf(state) {
   return {
     category: state.category,
+    by: state.by,
     folder: state.folder,
     search: state.search,
     base_model: state.base_models,

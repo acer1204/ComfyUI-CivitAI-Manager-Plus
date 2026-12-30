@@ -376,6 +376,8 @@ class InstanceLock:
         self._file = None
 
     def acquire(self):
+        if self._file is not None:
+            return True
         self.path.parent.mkdir(parents=True, exist_ok=True)
         f = open(self.path, "a+b")
         try:

@@ -20,8 +20,8 @@
 
 ## 功能
 
-- **模型庫**：封面卡片牆、資料夾、搜尋、收藏、標籤、備註、基礎模型篩選；改名、移動、刪除、設為封面、找重複檔案、檢查更新。支援 LoRA、Checkpoint、Diffusion model、Text encoder、VAE、Embedding、ControlNet、放大模型、CLIP Vision、Hypernetwork。
-- **瀏覽 CivitAI**：用名稱、作者或標籤搜尋，按一下就下載，自動放進 `基礎模型/作者` 資料夾。中斷的下載會從斷點接續，完成後核對檔案內容。
+- **模型庫**：封面卡片牆、搜尋、收藏、標籤、備註、基礎模型篩選；改名、移動、刪除、設為封面、找重複檔案、檢查更新。左側可以切換成按資料夾、作者或類型（style、character、concept…）瀏覽。支援 LoRA、Checkpoint、Diffusion model、Text encoder、VAE、Embedding、ControlNet、放大模型、CLIP Vision、Hypernetwork。
+- **瀏覽 CivitAI**：用名稱、作者或標籤搜尋，按一下就下載，自動放進 `基礎模型/類型` 資料夾，例如 `SDXL 1.0/style`。中斷的下載會從斷點接續，完成後核對檔案內容。
 - **範例圖一起存**：下載模型時，作者的全部範例圖和生成資料也會存到本機。之後沒有網路，或模型從 CivitAI 下架，都還看得到。
 - **重新整理就補齊**：自己下載後放進資料夾的模型，按一下「重新整理」就會出現，並找回 CivitAI 的名稱、觸發詞、封面與範例圖。已經齊全的會跳過。
 - **接手舊的 LoRA Manager**：以前用 ComfyUI-Lora-Manager 管理的模型，按「檢查更新」就會自動補齊，連你改過的觸發詞和收藏一起帶過來。
@@ -32,6 +32,8 @@
 
 1. 在 `ComfyUI/custom_nodes` 資料夾執行 `git clone https://github.com/acer1204/ComfyUI-CivitAI-Manager-Plus`
 2. 重新啟動 ComfyUI
+
+如果之前是手動複製或解壓縮安裝的，請先刪除 `custom_nodes` 裡的舊資料夾，不要讓兩份同時存在。設定與收藏放在別的地方，不會消失。
 
 Windows 不需要另外安裝套件。Linux 與 macOS 請在 ComfyUI 的 Python 環境執行 `pip install -r requirements.txt`，刪除的檔案才能移到垃圾桶。
 
@@ -90,7 +92,7 @@ Windows 不需要另外安裝套件。Linux 與 macOS 請在 ComfyUI 的 Python 
 
 | 設定 | 預設 |
 |---|---|
-| 下載資料夾規則 | 基礎模型／作者；可改為不分資料夾或自訂 |
+| 下載資料夾規則 | 基礎模型／類型；可改為基礎模型／作者、不分資料夾或自訂。類型是 CivitAI 的分類標籤，沒有的話就省略這一層 |
 | 同時下載數 | 2 |
 | 範例圖資料夾 | `models/lmp_examples` |
 | 檢查更新時一起補齊 | 開；只處理舊的 LoRA Manager 管理過的模型 |
@@ -164,8 +166,8 @@ Manage LoRAs and other models inside ComfyUI: see covers, find files, download f
 
 ## Features
 
-- **Library**: a wall of cover cards with folders, search, favorites, tags, notes and base model filters; rename, move, delete, choose a cover, find duplicate files, check for updates. Works for LoRA, checkpoint, diffusion model, text encoder, VAE, embedding, ControlNet, upscale model, CLIP vision and hypernetwork files.
-- **CivitAI browser**: search by name, author or tag and download with one click into `base model/author` folders. Interrupted downloads continue where they stopped, and the finished file is checked.
+- **Library**: a wall of cover cards with search, favorites, tags, notes and base model filters; rename, move, delete, choose a cover, find duplicate files, check for updates. The column on the left shows folders, authors or types (style, character, concept…). Works for LoRA, checkpoint, diffusion model, text encoder, VAE, embedding, ControlNet, upscale model, CLIP vision and hypernetwork files.
+- **CivitAI browser**: search by name, author or tag and download with one click into `base model/type` folders such as `SDXL 1.0/style`. Interrupted downloads continue where they stopped, and the finished file is checked.
 - **Example images included**: a download also saves all example images of the author with their generation data. They stay available offline and after a model was removed from CivitAI.
 - **Refresh completes everything**: put a model file into the folder yourself and press “Refresh”. It shows up and gets its CivitAI name, trigger words, cover and example images. Complete models are skipped.
 - **Takes over from the older LoRA Manager**: models that you managed with ComfyUI-Lora-Manager are completed when you check for updates, including your own trigger words and favorites.
@@ -176,6 +178,8 @@ Manage LoRAs and other models inside ComfyUI: see covers, find files, download f
 
 1. Run `git clone https://github.com/acer1204/ComfyUI-CivitAI-Manager-Plus` in `ComfyUI/custom_nodes`
 2. Restart ComfyUI
+
+If you installed it by copying the folder or unpacking a ZIP, first delete the old folder in `custom_nodes`, so that there are never two of them. Settings and favorites are kept elsewhere and stay.
 
 Windows needs no extra packages. On Linux and macOS run `pip install -r requirements.txt` in the Python environment of ComfyUI, so that deleted files can go to the trash.
 
@@ -234,7 +238,7 @@ Press “Settings” at the top right of the manager page:
 
 | Setting | Default |
 |---|---|
-| Download folder rule | Base model / author; can be No sub-folders or Custom |
+| Download folder rule | Base model / type; can be Base model / author, No sub-folders or Custom. The type is the category tag of CivitAI; without one this level is left out |
 | Downloads at a time | 2 |
 | Example image folder | `models/lmp_examples` |
 | Complete while checking for updates | On; only for models that the older LoRA Manager has managed |

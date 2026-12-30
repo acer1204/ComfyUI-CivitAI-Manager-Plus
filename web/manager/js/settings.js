@@ -15,9 +15,9 @@ import { slider } from "./ui/slider.js";
 import { toast } from "./ui/toast.js";
 
 const KEY_PAGE = "https://civitai.com/user/account";
-const TEMPLATES = ["{base_model}/{author}", ""];
+const TEMPLATES = { kind: "{base_model}/{kind}", author: "{base_model}/{author}", flat: "" };
 const CUSTOM = "custom";
-const TOKENS = ["base_model", "author", "model_name", "version_name", "type", "first_tag"];
+const TOKENS = ["base_model", "author", "model_name", "version_name", "kind", "type", "first_tag"];
 
 export function openSettings(part) {
   const password = passwordRow();
@@ -230,8 +230,7 @@ function folderRow() {
   const note = createNote();
   const saved = config.settings.path_template;
   const choice = h("select", { class: "input", aria: { label: t("settings.path") } },
-    h("option", { value: TEMPLATES[0] }, t("settings.path.standard")),
-    h("option", { value: TEMPLATES[1] }, t("settings.path.flat")),
+    Object.entries(TEMPLATES).map(([name, value]) => h("option", { value }, t(`settings.path.${name}`))),
     h("option", { value: CUSTOM }, t("settings.path.custom")));
   const own = h("input", { class: "input", type: "text", value: saved, spellcheck: false, autocomplete: "off", aria: { label: t("settings.path.custom") } });
   const tokens = h("div", { class: "chips" }, TOKENS.map((token) => h("button", {
@@ -240,7 +239,7 @@ function folderRow() {
   }, t(`settings.token.${token}`))));
   const custom = h("div", { class: "setting-custom" }, own, tokens);
 
-  choice.value = TEMPLATES.includes(saved) ? saved : CUSTOM;
+  choice.value = Object.values(TEMPLATES).includes(saved) ? saved : CUSTOM;
   custom.hidden = choice.value !== CUSTOM;
   choice.addEventListener("change", () => {
     custom.hidden = choice.value !== CUSTOM;

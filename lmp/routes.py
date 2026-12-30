@@ -20,6 +20,7 @@ from .civitai import parse_ref
 from .config import CATEGORIES
 from .downloader import default_root_index
 from .examples import free_space
+from .library import GROUPS
 from .util import MEDIA_MIME, LmpError, sniff_media, split_folder
 
 log = logging.getLogger("lora_manager_plus")
@@ -369,13 +370,20 @@ class Api:
 
     def _filters(self, query):
         return {
-            "folder": query.get("folder", ""), "recursive": flag(query, "recursive", True),
+            "folder": query.get("folder", ""), "by": self._by(query), "recursive": flag(query, "recursive", True),
             "search": query.get("search", ""), "stem": query.get("stem", ""),
             "base_models": query.getall("base_model", ()), "tags": query.getall("tag", ()),
             "tag_mode": query.get("tag_mode", "all"),
             **{name: flag(query, name)
                for name in ("favorites", "updates", "outdated", "examples_missing", "missing_info")},
         }
+
+    def _by(self, query):
+        """What the paths in `folder` are: folders, or authors or kinds below base models."""
+        by = query.get("by", "folder")
+        if by not in ("folder", *GROUPS):
+            raise bad_request("by")
+        return by
 
     async def _find(self, request):
         """(category, matching entries in order) of GET models and GET models/ids."""
@@ -527,7 +535,7 @@ class Api:
     async def folders(self, request):
         category = request.query.get("category")
         await self.services.library.ensure(category)
-        return self.services.library.folders(category)
+        return self.services.library.folders(category, self._by(request.query))
 
     async def create_folder(self, request, body):
         return {"folder": await self.services.fileops.create_folder(

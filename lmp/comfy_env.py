@@ -1,5 +1,6 @@
 """What the manager uses of the running ComfyUI. Except for the node, only this module knows its modules."""
 
+import logging
 import os
 
 import folder_paths
@@ -10,6 +11,8 @@ from . import older, routes
 from .config import CATEGORIES
 from .services import Services
 from .util import MODEL_EXTS, path_key
+
+log = logging.getLogger("lora_manager_plus")
 
 
 class ComfyEnv:
@@ -66,13 +69,30 @@ class ComfyEnv:
         self._server.send_sync(event, data, sid)
 
 
+def _copies():
+    """The folders of this pack that have added the page: more than one when it is installed twice."""
+    pages = [route.handler for route in PromptServer.instance.routes if getattr(route, "path", None) == "/loras-plus"]
+    return [os.path.dirname(os.path.dirname(page.__code__.co_filename)) for page in pages]
+
+
+def _warn(folders):
+    log.error("LoRA Manager Plus is installed twice: %s. The page comes from the first one. "
+              "Delete the older folder and start ComfyUI again. The settings are kept.", " and ".join(folders))
+
+
 def install():
     """Add the manager to ComfyUI's server. Its parts start in the background as soon as the server runs."""
     server = PromptServer.instance
+    if _copies():
+        _warn([*_copies(), os.path.dirname(os.path.dirname(os.path.abspath(__file__)))])
+        return
     services = Services(ComfyEnv())
     routes.register(server.routes, services)
 
     async def start(app):
+        if len(_copies()) > 1:  # version 0.1.0 does not look for others
+            _warn(_copies())
+        await services.claim()
         services.start_soon()
 
     server.app.on_startup.append(start)
