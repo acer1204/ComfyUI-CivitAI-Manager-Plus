@@ -4,6 +4,20 @@
 
 [English](#english)
 
+## 畫面
+
+![模型庫：封面卡片牆與資料夾](docs/library-zh.webp)
+
+| 範例圖與生成資料 | 瀏覽 CivitAI |
+|---|---|
+| ![模型視窗：範例圖、提示詞與參數](docs/model-zh.webp) | ![瀏覽 CivitAI：搜尋並下載模型](docs/browse-zh.webp) |
+
+| ComfyUI 裡的節點 | 在節點上搜尋並加入 LoRA |
+|---|---|
+| ![LoRA Loader Plus 節點：開關、強度與排序](docs/node-zh.webp) | ![從可搜尋的清單加入 LoRA](docs/node-add-zh.webp) |
+
+<sub>畫面裡的模型是示範資料，圖片是為了示範另外生成的。</sub>
+
 ## 功能
 
 - **模型庫**：封面卡片牆、資料夾、搜尋、收藏、標籤、備註、基礎模型篩選；改名、移動、刪除、設為封面、找重複檔案、檢查更新。支援 LoRA、Checkpoint、Diffusion model、Text encoder、VAE、Embedding、ControlNet、放大模型、CLIP Vision、Hypernetwork。
@@ -107,6 +121,20 @@ Windows 不需要另外安裝套件。Linux 與 macOS 請在 ComfyUI 的 Python 
 # English
 
 Manage LoRAs and other models inside ComfyUI: see covers, find files, download from CivitAI together with the example images, and add the result to your workflow with one click.
+
+## Screenshots
+
+![Library with cover cards and folders](docs/library-en.webp)
+
+| Example images with their generation data | CivitAI browser |
+|---|---|
+| ![Model window with example images, prompt and parameters](docs/model-en.webp) | ![CivitAI browser](docs/browse-en.webp) |
+
+| The node in ComfyUI | Search and add LoRAs on the node |
+|---|---|
+| ![LoRA Loader Plus node with switches, strengths and order](docs/node-en.webp) | ![Adding a LoRA from the searchable list](docs/node-add-en.webp) |
+
+<sub>The models shown are made up, and the pictures were generated for this demo.</sub>
 
 ## Features
 
