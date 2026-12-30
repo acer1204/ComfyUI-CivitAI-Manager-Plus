@@ -11,8 +11,10 @@
 // addDownload(item, name, target) one with a chosen folder: asks about an unsafe file, says why it was left out
 //                                 → Promise<boolean>: it is in the list now
 // openDownloadPanel(ref)          改存到其他資料夾…; {model_id, version_id, file_id?} or a CivitAI address
-// startRepair(target)             補齊資料與範例圖; {ids} | {category, folder?}, optional full:true → Promise<boolean>
+// startRepair(target, nothing)    補齊資料與範例圖; {ids} | {category, folder?}, optional full:true → Promise<boolean>
+//                                 nothing: what to say when nothing is missing
 //                                 unmatched:true: only the files that nobody has asked CivitAI about
+//                                 to_import:true: only the models that ComfyUI-Lora-Manager has left
 // openModel({modelId, versionId, entryId, …})      the model window; modal/index.js says what else it takes
 // isModelAddress(text), openAddress(text)          a CivitAI address from the search box
 // openSettings(part)              the settings; part "key" or "password" puts the focus there
@@ -367,17 +369,19 @@ document.addEventListener("visibilitychange", () => {
 
 // ---------------------------------------------------------------- 補齊資料與範例圖
 
-export async function startRepair(target) {
+export async function startRepair(target, nothing = t("repair.nothing")) {
   if (!mayWrite()) return false;
   try {
     const found = await post("repair/estimate", target);
     if (!found.models) {
-      toast(t("repair.nothing"), { kind: "info" });
+      if (found.waits_for) toast(errorText(found.waits_for), { kind: "error", action: viewDownloads() });
+      else if (found.in_work) toast(t("repair.inWork", { n: num(found.in_work) }), { kind: "info", action: viewDownloads() });
+      else toast(nothing, { kind: "info" });
       return false;
     }
     const answer = found.models > ASK_ABOVE_MODELS ? await askRepair(found) : { others: false };
     if (!answer) return false;
-    await post("repair", answer.others ? { ...target, unmatched: false } : target);
+    await post("repair", answer.others ? { ...target, unmatched: false, to_import: false } : target);
     pollDownloads();
     toast(t("repair.started", { n: num(found.models + (answer.others ? found.others : 0)) }), { action: viewDownloads() });
     return true;

@@ -18,7 +18,7 @@ import time
 from contextlib import asynccontextmanager
 from typing import NamedTuple
 
-from . import sidecar
+from . import older, sidecar
 from .favorites import file_key
 from .hashing import BLOCK, signature
 from .trash import can_recycle, real_location, recycle
@@ -360,13 +360,26 @@ class FileOps:
             about = await _in_thread(sidecar.read_meta, model.path)
             known = await _in_thread(sidecar.civitai_meta, model.path)
             cover = await _in_thread(sidecar.find_preview, model.path)
-            favorite = self._favorites.is_favorite(model)
+            taken_over = about["user"].get("imported") not in (None, older.UNKNOWN)
+            data = {} if taken_over else await _in_thread(older.read, model.path)
+            before = await _in_thread(sidecar.own_meta, model.path)
+            favorite = self._favorites.is_favorite(model) \
+                or data.get("favorite") is True and not about["user"].get("imported")
             hashes = await self._hasher.cached_many([model.path])
         async with self._present(keep) as kept:
             hashes.update(await self._hasher.cached_many([kept.path]))
-        if len(hashes) == 2 and len(set(hashes.values())) == 1:  # not when one of them was replaced meanwhile
-            if known["version_id"] and not kept.meta["version_id"]:
-                kept = await self._identify(kept, known)
+            equal = len(hashes) == 2 and len(set(hashes.values())) == 1  # not when one of them was replaced meanwhile
+            # The same about the copy that stays. What the older manager knows about it may not be taken over yet, either.
+            how, own = kept.meta["user"].get("imported"), await _in_thread(sidecar.own_meta, kept.path)
+            theirs = await _in_thread(older.read, kept.path) if how in (None, older.UNKNOWN) else {}
+            copied = bool(equal and data and not how and not theirs
+                          and await _in_thread(_copy_older, model.path, kept.path))
+            has_version = bool((own if copied else kept.meta)["version_id"])
+            if copied:  # the next run takes it over, with the pictures
+                kept = await self._library.refresh(kept)
+        if equal:
+            if known["version_id"] and not has_version and (before["version_id"] or not copied):
+                kept = await self._identify(kept, older.without_edits(data, known, before) if data else known)
             if cover and not kept.preview:
                 try:
                     kept = await self.set_cover(kept, cover[0], about["user"].get("own_cover") is not False,
@@ -374,7 +387,30 @@ class FileOps:
                 except LmpError as error:
                     if error.code != "bad_media":  # a damaged picture is no reason to keep the copy
                         raise
-        kept = await self.edit(kept, functools.partial(_additions, about))
+        now = await _in_thread(sidecar.own_meta, kept.path)
+        if theirs and now["version_id"]:  # these data would hide what the older manager knew about the kept copy
+            favorite = favorite or theirs.get("favorite") is True and not how
+            hidden = older.edits(theirs, now, own, kept.meta["user"])
+            for key in {"tags", "trained_words"} & hidden.keys() & about["user"].keys():
+                # Not what he has removed from the other one.
+                hidden[key] = older.more(hidden[key], older.more(known[key] or (), about[key]))
+            kept = await self.edit(kept, lambda meta: {**hidden, "imported": older.TEXTS})
+        elif copied and (now["version_id"] or how != about["user"].get("imported")):
+            kept = await self.edit(kept, lambda meta: {
+                "imported": older.TEXTS if now["version_id"] else about["user"].get("imported")})
+        shown = await _in_thread(sidecar.civitai_meta, kept.path)
+        if data:  # what the older manager knew is only in its own file
+            mine = older.edits(data, shown, before, about["user"])
+            for key in {"tags", "trained_words"} & mine.keys() & kept.meta["user"].keys():
+                removed = older.more(shown[key] or (), [*kept.meta[key], *sidecar.words_of(about["user"].get(key))])
+                mine[key] = older.more(mine[key], removed)
+            if copied:  # a list that the user has made for the kept copy would hide them
+                mine = {**{key: about[key] for key in ("tags", "trained_words") if key in kept.meta["user"]}, **mine}
+            about = {**about, **mine, "user": {**about["user"], **mine}}
+        # What the kept copy shows without a list of the user, but nothing that he has removed from the other one.
+        lists = {key: older.more(kept.meta[key], older.more(known[key] or (), about[key]))
+                 for key in ("tags", "trained_words") if theirs and key not in kept.meta["user"]}
+        kept = await self.edit(kept, functools.partial(_additions, about, lists))
         if favorite and not self._favorites.is_favorite(kept):
             await _keep_favorites(self._favorites.set, kept, True)
 
@@ -491,15 +527,18 @@ class FileOps:
 
     # ------------------------------------------------------------ cover
 
-    async def set_cover(self, entry, src_path, by_user=True, nsfw_level=None):
+    async def set_cover(self, entry, src_path, by_user=True, nsfw_level=None, replace=True):
         """Make an image (450 px WebP) or a video (as it is) the cover. The caller owns src_path.
 
         by_user=False for automatic steps. meta["user"]["own_cover"] keeps it: they never replace a cover of the user.
         nsfw_level: that of the new cover. None when nobody knows it: the old one stays.
+        replace=False: a cover that is on the disk stays, also one that the library does not know yet.
         """
         async def job():
             async with self._present(entry) as model:
                 await _in_thread(_require, model)
+                if not replace and await _in_thread(sidecar.find_preview, model.path):
+                    return await self._library.refresh(model)
                 kind = await _in_thread(_media_type, src_path)
                 target = f"{os.path.splitext(model.path)[0]}.preview.{kind if kind in VIDEO_EXTS else 'webp'}"
                 tmp = target + TMP_SUFFIX
@@ -987,17 +1026,36 @@ def _recyclable(path, bins):
     return os.path.islink(path) or can_recycle(path, bins)
 
 
-def _additions(about, meta):
-    """The patch that brings what the user has written about one copy to another one, which keeps all it has."""
+def _copy_older(source, model):
+    """Give a model the data of ComfyUI-Lora-Manager about an equal file, unless it has such a file. → done?"""
+    source, target = (os.path.splitext(path)[0] + sidecar.LORA_MANAGER for path in (source, model))
+    if os.path.lexists(target):
+        return False
+    temp = target + TMP_SUFFIX
+    try:
+        shutil.copyfile(source, temp)
+        replace_retry(temp, target)
+    finally:
+        _unlink_quietly(temp)
+    return True
+
+
+def _additions(about, theirs, meta):
+    """The patch that brings what the user has written about one copy to another one, which keeps all it has.
+
+    theirs: what the kept copy has from ComfyUI-Lora-Manager alone, in the lists that the user has not changed.
+    """
     patch = {}
     if "base_model" not in meta["user"]:
         patch["base_model"] = about["user"].get("base_model")
+        if meta["base_model_source"] in (None, "header") and about["base_model_source"] != "header":
+            patch["base_model"] = about["base_model"]
     for key in ("tags", "trained_words"):
-        own = meta[key] if key in meta["user"] else None
+        own = meta[key] if key in meta["user"] else theirs.get(key)
         both = list(dict.fromkeys([*(own or ()), *about[key]]))
-        if key in about["user"] and both != own:
+        if key in about["user"] and both != (None if own is None else meta[key]):
             patch[key] = both
-    if not meta["trained_words"] and "trained_words" not in meta["user"]:  # those that he wrote in a webui
+    if "trained_words" not in patch and not meta["trained_words"] and "trained_words" not in meta["user"]:  # of a webui
         patch["trained_words"] = about["trained_words"] or None
     if meta["strength_model"] is None and meta["strength_clip"] is None:
         patch.update(strength_model=about["strength_model"], strength_clip=about["strength_clip"])

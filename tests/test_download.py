@@ -47,6 +47,8 @@ class FakeExamples:
         self.calls = []
         self.jobs = {}
         self.first = "done"  # the state a new job has at once
+        self.damaged = set()  # versions whose files somebody has deleted
+        self.files = {}  # version id → [(image, file)]
 
     def state(self, version_id):
         return self.jobs.get(version_id)
@@ -67,6 +69,12 @@ class FakeExamples:
     async def cancel(self, version_id):
         self.calls.append(("cancel", version_id))
         self.set(version_id, "paused", error={"code": "cancelled", "params": {}})
+
+    async def incomplete(self, versions):
+        return self.damaged & set(versions)
+
+    async def saved_files(self, model_id, version_id):
+        return self.files.get(version_id, [])
 
     async def usage(self, installed_versions, favorite_models):
         return {"bytes": 60, "versions": 2, "free": 10**12, "orphans": []}

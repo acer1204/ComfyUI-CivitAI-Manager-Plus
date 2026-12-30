@@ -23,7 +23,8 @@
 - **模型庫**：封面卡片牆、資料夾、搜尋、收藏、標籤、備註、基礎模型篩選；改名、移動、刪除、設為封面、找重複檔案、檢查更新。支援 LoRA、Checkpoint、Diffusion model、Text encoder、VAE、Embedding、ControlNet、放大模型、CLIP Vision、Hypernetwork。
 - **瀏覽 CivitAI**：用名稱、作者或標籤搜尋，按一下就下載，自動放進 `基礎模型/作者` 資料夾。中斷的下載會從斷點接續，完成後核對檔案內容。
 - **範例圖一起存**：下載模型時，作者的全部範例圖和生成資料也會存到本機。之後沒有網路，或模型從 CivitAI 下架，都還看得到。
-- **補齊資料與範例圖**：原本就在硬碟裡的模型，也能找回 CivitAI 的名稱、觸發詞、封面與範例圖。
+- **重新整理就補齊**：自己下載後放進資料夾的模型，按一下「重新整理」就會出現，並找回 CivitAI 的名稱、觸發詞、封面與範例圖。已經齊全的會跳過。
+- **接手舊的 LoRA Manager**：以前用 ComfyUI-Lora-Manager 管理的模型，按「檢查更新」就會自動補齊，連你改過的觸發詞和收藏一起帶過來。
 - **節點「LoRA Loader Plus」**：一個節點載入多個 LoRA，直接在節點上搜尋、開關、調強度、排序。
 - **從管理頁送到工作流**：LoRA 會加進節點的清單；範例圖的提示詞與參數可以直接套用到工作流。
 
@@ -40,7 +41,11 @@ Windows 不需要另外安裝套件。Linux 與 macOS 請在 ComfyUI 的 Python 
 
 右上角的「EN／中文」可以切換語言，每台裝置各自記住。第一次打開時依瀏覽器的語言決定；節點的文字則跟著 ComfyUI 的語言設定。
 
-第一次使用時，模型庫上方會出現「補齊資料與範例圖」，按一下就會處理這個類型裡還沒有資料的模型；數量多時會先告訴你大約要下載多少。進度在「下載」分頁。
+自己把模型放進資料夾之後，按模型庫右上方的「重新整理」。它會找出新的檔案，用檔案內容到 CivitAI 比對，補上缺少的資料、封面與範例圖；已經齊全的會跳過，所以隨時可以按。超過 20 個模型要補時，會先告訴你大約要下載多少。進度在「下載」分頁。
+
+- 每次處理的是目前選的模型類型。
+- CivitAI 上找不到的檔案，7 天內不會重複查詢。
+- 你刪掉的範例圖，按「重新整理」會重新抓回來。
 
 ## 節點
 
@@ -88,6 +93,7 @@ Windows 不需要另外安裝套件。Linux 與 macOS 請在 ComfyUI 的 Python 
 | 下載資料夾規則 | 基礎模型／作者；可改為不分資料夾或自訂 |
 | 同時下載數 | 2 |
 | 範例圖資料夾 | `models/lmp_examples` |
+| 檢查更新時一起補齊 | 開；只處理舊的 LoRA Manager 管理過的模型 |
 | 每頁數量 | 100 |
 | Proxy | 空白 |
 
@@ -105,6 +111,26 @@ Windows 不需要另外安裝套件。Linux 與 macOS 請在 ComfyUI 的 Python 
 放在反向代理後面時，請設定密碼，並讓代理送出 `X-Forwarded-For`。這個標頭能讓程式分辨來自外面的連線；兩者都沒有的話，外面的連線可能被當成本機。
 
 密碼只保護管理頁。**ComfyUI 本身沒有登入功能**，請不要直接把它的連接埠開放到網際網路。
+
+## 從舊的 LoRA Manager 換過來
+
+以前用 [ComfyUI-Lora-Manager](https://github.com/willmiao/ComfyUI-Lora-Manager) 的話，模型留在原來的資料夾就好，不用搬。在模型庫按「更多 → 檢查更新」，查完新版後會在背景自動補齊；按「重新整理」也會。每次處理的是目前選的模型類型，Checkpoint 等其他類型要切換過去再按一次。
+
+會補上：
+
+- 範例圖與生成資料。優先從 CivitAI 下載原圖；CivitAI 上已經沒有的，改用舊管理器存在本機的圖。
+- 你在舊管理器裡自己加的範例圖。
+- 觸發詞、標籤、基礎模型。你自己加的觸發詞和標籤會保留，並和 CivitAI 的合併。
+- 收藏、備註、建議強度。
+
+檢查更新時，每個模型只會補一次，之後你刪掉的圖不會因此又跑回來；按「重新整理」才會重新抓。中途取消或關掉 ComfyUI 也沒關係，下次會接著補。
+
+舊管理器的檔案只會讀取，不會更改。它的範例圖資料夾是從舊管理器的設定檔找到的；如果放在沒接上的磁碟，接上後再檢查一次更新就會補上。
+
+刪掉舊的範例圖資料夾之前請注意，這些圖不會複製過來：
+
+- CivitAI 上從來沒有的模型（例如自己訓練的），你加的圖只會拿一張來當封面。
+- 舊管理器的清單裡已經沒有列出的圖。
 
 ## 和 CivitAI-Manager-Plus 的關係
 
@@ -141,7 +167,8 @@ Manage LoRAs and other models inside ComfyUI: see covers, find files, download f
 - **Library**: a wall of cover cards with folders, search, favorites, tags, notes and base model filters; rename, move, delete, choose a cover, find duplicate files, check for updates. Works for LoRA, checkpoint, diffusion model, text encoder, VAE, embedding, ControlNet, upscale model, CLIP vision and hypernetwork files.
 - **CivitAI browser**: search by name, author or tag and download with one click into `base model/author` folders. Interrupted downloads continue where they stopped, and the finished file is checked.
 - **Example images included**: a download also saves all example images of the author with their generation data. They stay available offline and after a model was removed from CivitAI.
-- **Complete data and examples**: models that are already on your disk get their CivitAI name, trigger words, cover and example images too.
+- **Refresh completes everything**: put a model file into the folder yourself and press “Refresh”. It shows up and gets its CivitAI name, trigger words, cover and example images. Complete models are skipped.
+- **Takes over from the older LoRA Manager**: models that you managed with ComfyUI-Lora-Manager are completed when you check for updates, including your own trigger words and favorites.
 - **Node “LoRA Loader Plus”**: one node for any number of LoRAs. Search, switch, sort and set strengths on the node itself.
 - **Send to the workflow**: the manager page adds LoRAs to the list of the node, and applies the prompt and parameters of an example image to your workflow.
 
@@ -158,7 +185,11 @@ Press “LoRA Manager” in the top bar of ComfyUI. The page opens in a new tab,
 
 The button “中文 / EN” at the top right switches the language; each device remembers its own. On the first visit the language of the browser is used. The node follows the language setting of ComfyUI.
 
-On first use the library offers to complete data and example images. One click handles all models of this type that have no data yet; when there are many, it tells you first how much there is to download. The progress is on the “Downloads” tab.
+After you have put models into the folder yourself, press “Refresh” at the top right of the library. It finds the new files, compares their content with CivitAI and adds missing data, covers and example images. Complete models are skipped, so you can press it at any time. For more than 20 models it tells you first how much there is to download. The progress is on the “Downloads” tab.
+
+- Each time this covers the model type you are looking at.
+- Files that CivitAI does not know are not asked about again for 7 days.
+- Example images that you have deleted are fetched again when you press “Refresh”.
 
 ## Node
 
@@ -206,6 +237,7 @@ Press “Settings” at the top right of the manager page:
 | Download folder rule | Base model / author; can be No sub-folders or Custom |
 | Downloads at a time | 2 |
 | Example image folder | `models/lmp_examples` |
+| Complete while checking for updates | On; only for models that the older LoRA Manager has managed |
 | Models per page | 100 |
 | Proxy | empty |
 
@@ -223,6 +255,26 @@ Without a password only the computer that runs ComfyUI can make changes. Other d
 Behind a reverse proxy, set a password and let the proxy send `X-Forwarded-For`. This header tells connections from outside apart; without the header and without a password they may count as this computer.
 
 The password protects the manager page only. **ComfyUI itself has no login**: do not open its port to the internet.
+
+## Coming from the older LoRA Manager
+
+If you have used [ComfyUI-Lora-Manager](https://github.com/willmiao/ComfyUI-Lora-Manager), leave your models where they are. Choose “More → Check for updates” in the library: after the check, the models are completed in the background. “Refresh” does it too. Each time this covers the model type you are looking at; switch to checkpoints and the others and do the same there.
+
+Your models get:
+
+- Example images with their generation data. The originals from CivitAI come first; where CivitAI no longer has them, the copies that the older manager has saved are used.
+- The example images that you added in the older manager.
+- Trigger words, tags and base model. Trigger words and tags of your own stay and are merged with those from CivitAI.
+- Favorites, notes and suggested strengths.
+
+A check for updates does this once per model, so images that you delete later do not come back with it, only with “Refresh”. You can cancel or close ComfyUI in between: the next time continues.
+
+The files of the older manager are only read, never changed. Its folder of example images is found through its settings file. If that folder is on a drive that is not connected, connect it and check for updates again.
+
+Before you delete the old folder, note which pictures are not copied:
+
+- Your pictures of models that were never on CivitAI, such as those you trained yourself. One of them becomes the cover.
+- Pictures that the older manager no longer lists.
 
 ## Relation to CivitAI-Manager-Plus
 

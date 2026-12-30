@@ -28,8 +28,11 @@ class Updates:
         """The stored update of an installed version, or None. The library hides it once it is installed."""
         return self._found.get(version_id)
 
-    def check(self, ids=None, category=None, folder=None):
-        """Ask CivitAI about the given models, or a category or folder. Returns the running Task."""
+    def check(self, ids=None, category=None, folder=None, then=None):
+        """Ask CivitAI about the given models, or a category or folder. Returns the running Task.
+
+        then: awaited after the last answer. What it returns is added to the result.
+        """
         if ids is not None:
             entries = [self._library.find(id) for id in ids]
         else:
@@ -68,6 +71,8 @@ class Updates:
                     await self._store(found)
                     task.ok += 1
                     task.result["updates"] += sum(self._is_open(update) for update in found.values())
+            if then and not task.cancelled:
+                task.result.update(await then())
 
         return self._tasks.start("check_updates", job, exclusive=ids is None)
 

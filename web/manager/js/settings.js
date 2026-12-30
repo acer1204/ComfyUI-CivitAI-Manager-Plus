@@ -33,6 +33,7 @@ export function openSettings(part) {
         h("fieldset", { disabled: !canWrite() },
           folderRow(), parallelRow(),
           textRow("examples_dir", { hint: t("settings.examples_dir.hint"), placeholder: config.examples_dir }),
+          choiceRow("import_on_check", [true, false].map((on) => ({ value: on, label: t(on ? "settings.on" : "settings.off") })), t("settings.import_on_check.hint")),
           choiceRow("page_size", [20, 50, 100].map((size) => ({ value: size, label: String(size) }))),
           textRow("proxy", { placeholder: "http://127.0.0.1:7890" }))),
       h("p", { class: "settings-foot" }, `LoRA Manager Plus ${config.version}`,
@@ -282,9 +283,9 @@ function textRow(key, { hint = null, placeholder }) {
   return row(t(`settings.${key}`), hint, input, note);
 }
 
-function choiceRow(key, options) {
+function choiceRow(key, options, hint = null) {
   const note = createNote();
-  return row(t(`settings.${key}`), null, segmented({
+  return row(t(`settings.${key}`), hint, segmented({
     label: t(`settings.${key}`), value: config.settings[key], options, onChange: (value) => save({ [key]: value }, note),
   }), note);
 }

@@ -36,6 +36,7 @@ class FakeEnv:
         self.client_ids = []
         self.sent = []
         self.invalidated = []
+        self.older_files = []  # settings.json of ComfyUI-Lora-Manager
         os.makedirs(self.data_dir, exist_ok=True)
         self._base = base
         self._roots = {}
@@ -62,6 +63,9 @@ class FakeEnv:
 
     def invalidate(self, category):
         self.invalidated.append(category)
+
+    def older_settings(self):
+        return self.older_files
 
     def is_generating(self):
         return self.generating

@@ -1,14 +1,15 @@
 // Work on many models: starts it, shows it in lines below the toolbar and says how it ended.
 //
-// createJobs({show(patch), onEnd()}) → {el, checkUpdates(target, category), compareFiles(category), rescan(category), resume(),
+// createJobs({show(patch), onEnd()}) → {el, checkUpdates(target, category), compareFiles(category), renew(category), resume(),
 //                                       running(kind), showRepair(row)}
 //   show(patch)       opens the library with these conditions, from the message at the end
 //   onEnd()           some work has ended: models may have changed
 //   checkUpdates(target, category)   {ids} of this category | {category, folder?}
+//   renew(category)   looks for new files and completes what is not complete
 //   resume()          also shows what was already running when the page was opened
 //   showRepair(row)   the row of a run of 補齊資料與範例圖 over several models, or undefined
 
-import { showError } from "../actions.js";
+import { pollDownloads, showError, startRepair, viewDownloads } from "../actions.js";
 import { errorText, post } from "../api.js";
 import { h } from "../dom.js";
 import { num, t } from "../i18n.js";
@@ -77,6 +78,10 @@ export function createJobs({ show, onEnd }) {
       if (result.updates) {
         toast(t("library.updates.found", { n: num(result.updates) }), { action: { label: t("view"), run: () => show({ updates: true, ...places.get(id) }) } });
       } else if (status === "done") toast(t("library.updates.none"));
+      if (result.importing) {
+        pollDownloads();
+        toast(t("library.updates.importing", { n: num(result.importing) }), { action: viewDownloads() });
+      }
       if (errors.length) report("", errors);
     },
     duplicates({ result, errors }) {
@@ -111,9 +116,9 @@ export function createJobs({ show, onEnd }) {
     }
   }
 
-  async function rescan(category) {
+  async function renew(category) {
     const done = await start("scan", { category });
-    if (done?.status === "done") toast(t("library.scan.done"));
+    if (done?.status === "done") await startRepair({ category }, t("library.refresh.done"));
   }
 
   async function resume() {
@@ -124,7 +129,7 @@ export function createJobs({ show, onEnd }) {
   return {
     el,
     showRepair,
-    rescan,
+    renew,
     resume,
     checkUpdates: (target, category = target.category) => start("updates/check", target, { category, folder: target.folder || "" }),
     compareFiles: (category) => start("duplicates/scan", { category }),

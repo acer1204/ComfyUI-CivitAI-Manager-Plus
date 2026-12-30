@@ -58,7 +58,7 @@ on("config", () => {
 
 export const nsfwBlur = (level) => level >= BLUR_FROM_LEVEL && config.settings?.nsfw_mode !== "show";
 
-export const mediaBlocked = (url) => Boolean(config.external_media_blocked) &&
+export const mediaBlocked = (url) => Boolean(url && config.external_media_blocked) &&
   new URL(mediaUrl(url)).origin !== location.origin;
 
 export function categoryLabel(key) {

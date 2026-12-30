@@ -99,7 +99,7 @@ export function createImages(win) {
     const item = h("button", {
       class: ["strip-item", isHidden(image) && "is-blurred"], type: "button", on: { click: () => choose([...strip.children].indexOf(item)) },
     },
-    mediaBlocked(image.thumb_url) ? broken() : h("img", {
+    !image.thumb_url || mediaBlocked(image.thumb_url) ? broken() : h("img", {
       alt: "", loading: "lazy", decoding: "async", src: mediaUrl(image.thumb_url),
       on: {
         error(event) {
@@ -140,10 +140,10 @@ export function createImages(win) {
     const { meta } = image;
     const values = valuesOf(image).map(([name, value]) => h("span", { class: "tag" }, h("span", { class: "muted" }, name), String(value)));
     return [
-      meta?.prompt ? textBox(t("word.prompt"), meta.prompt) : h("p", { class: "hint" }, t("model.image.noPrompt")),
+      meta?.prompt ? textBox(t("word.prompt"), meta.prompt) : !image.own && h("p", { class: "hint" }, t("model.image.noPrompt")),
       meta?.negative_prompt && textBox(t("param.negative_prompt"), meta.negative_prompt),
       values.length > 0 && h("div", { class: "shot-values" }, values),
-      !image.online && h("p", { class: "hint" }, t("model.image.onlyHere")),
+      !image.online && h("p", { class: "hint" }, t(image.own ? "model.image.own" : "model.image.onlyHere")),
     ];
   }
 

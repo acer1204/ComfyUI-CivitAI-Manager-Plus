@@ -6,7 +6,7 @@ import folder_paths
 from comfy.cli_args import args
 from server import PromptServer
 
-from . import routes
+from . import older, routes
 from .config import CATEGORIES
 from .services import Services
 from .util import MODEL_EXTS, path_key
@@ -47,6 +47,14 @@ class ComfyEnv:
 
     def invalidate(self, category):
         folder_paths.filename_list_cache.pop(category, None)
+
+    def older_settings(self):
+        """Settings files that ComfyUI-Lora-Manager may have left. Looks at the disk."""
+        try:
+            folders = folder_paths.get_folder_paths("custom_nodes")
+        except KeyError:
+            folders = []
+        return older.settings_files(folders)
 
     def is_generating(self):
         return bool(self._server.prompt_queue.currently_running)

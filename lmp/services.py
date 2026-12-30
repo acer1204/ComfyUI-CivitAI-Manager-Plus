@@ -117,6 +117,7 @@ class Services:
         self.activity = Activity(self.db)
         self.hasher = Hasher(self.db, env)
         self.examples = Examples(env, self.db, self.client, self.settings, self.thumbs, self._examples_changed)
+        self.examples.older = self._older_pictures
         self.library = Library(env, self.db, self.settings, self.thumbs, self.tasks, self.examples.dir)
         self.updates = Updates(self.db, self.client, self.library, self.tasks)
         self.library.favorites = self.favorites
@@ -150,6 +151,9 @@ class Services:
         self.thumbs.close()
         await self.db.close()
 
+    async def _older_pictures(self, version_id):
+        return await self.repair.older_pictures(version_id)
+
     def _examples_changed(self, version_id):
         self.downloads.examples_changed(version_id)
         self.repair.examples_changed(version_id)
@@ -182,6 +186,13 @@ class Services:
         if favorite is not None:
             await asyncio.to_thread(self.favorites.set_many, entries, favorite)
         return result
+
+    def check_updates(self, ids=None, category=None, folder=None):
+        """Look for newer versions, and then complete what an older manager has left. Returns the running Task."""
+        def then():
+            return self.repair.take_over(ids, category, folder)
+
+        return self.updates.check(ids, category, folder, then if self.settings.get("import_on_check") else None)
 
     async def _look_everywhere(self):
         """What is installed can be in every category. The answer of this moment may still miss new files."""

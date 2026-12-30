@@ -25,8 +25,11 @@ COMPANION_SUFFIXES = METADATA_SUFFIXES + (".txt", ".yaml") + PREVIEW_SUFFIXES
 
 CIVITAI_KEYS = ("sha256", "model_id", "version_id", "model_name", "version_name", "download_date", "published_at",
                 "trained_words", "tags", "base_model", "content_type", "creator", "nsfw_level", "file_id")
-USER_KEYS = ("base_model", "tags", "trained_words", "notes", "strength_model", "strength_clip", "own_cover")
-META_KEYS = CIVITAI_KEYS + ("base_model_source", "notes", "strength_model", "strength_clip", "user")
+USER_KEYS = ("base_model", "tags", "trained_words", "notes", "strength_model", "strength_clip", "own_cover",
+             "imported")
+META_KEYS = CIVITAI_KEYS + ("base_model_source", "notes", "strength_model", "strength_clip", "user", "to_import")
+
+IMPORTED = (True, "no_pictures", "unknown")  # what "imported" says when nothing is left to do now, see older.py
 
 MAX_HEADER = 10_000_000  # parsing one of this size stops the whole program for a second
 _A1111_BASE = {"SD1": "SD 1.5", "SD2": "SD 2.1", "SDXL": "SDXL 1.0"}
@@ -35,7 +38,10 @@ _A1111_BASE = {"SD1": "SD 1.5", "SD2": "SD 2.1", "SDXL": "SDXL 1.0"}
 # ---------------------------------------------------------------- reading
 
 def read_meta(model_path, siblings=None):
-    """Everything known about a model file, user edits first, then the sidecars, then its own header."""
+    """Everything known about a model file, user edits first, then the sidecars, then its own header.
+
+    to_import: ComfyUI-Lora-Manager knew this model, and nobody has taken over all that it knew (see older.py).
+    """
     main, meta = _without_edits(model_path, siblings)
     for key, value in _from_a1111(main).items():
         if meta[key] in (None, []):
@@ -43,22 +49,28 @@ def read_meta(model_path, siblings=None):
 
     user = main.get("lmp") if isinstance(main.get("lmp"), dict) else {}
     meta["user"] = user
+    meta["to_import"] = bool(meta["to_import"]) and user.get("imported") not in IMPORTED
     if meta["base_model"]:
         meta["base_model_source"] = "civitai"
-    if _text(user.get("base_model")):
-        meta["base_model"], meta["base_model_source"] = _text(user["base_model"]), "user"
+    if text_of(user.get("base_model")):
+        meta["base_model"], meta["base_model_source"] = text_of(user["base_model"]), "user"
     elif not meta["base_model"]:
         meta["base_model"] = infer_base_model(read_safetensors_header(model_path))
         meta["base_model_source"] = "header" if meta["base_model"] else None
     for key in ("tags", "trained_words"):
         if key in user:
-            meta[key] = _words(user[key])
+            meta[key] = words_of(user[key])
     if isinstance(user.get("notes"), str):
         meta["notes"] = user["notes"]
     for key in ("strength_model", "strength_clip"):
-        if _number(user.get(key)) is not None:
-            meta[key] = _number(user[key])
+        if number_of(user.get(key)) is not None:
+            meta[key] = number_of(user[key])
     return meta
+
+
+def own_meta(model_path):
+    """What our own file says without the edits of the user, and nothing of other managers."""
+    return _from_main(read_object(existing(os.path.splitext(model_path)[0], (MAIN,)).get(MAIN)))
 
 
 def civitai_meta(model_path):
@@ -69,10 +81,13 @@ def civitai_meta(model_path):
 def _without_edits(model_path, siblings=None):
     """(what our own file says, the meta from it and from the files of other managers)"""
     files = existing(os.path.splitext(model_path)[0], METADATA_SUFFIXES, siblings)
-    main = _read_object(files.get(MAIN))
+    main = read_object(files.get(MAIN))
     meta = _from_main(main)
     for suffix, convert in ((LORA_MANAGER, _from_lora_manager), (CIVITAI_INFO, _from_civitai_info)):
-        other = convert(_read_object(files.get(suffix)), os.path.basename(model_path))
+        data = read_object(files.get(suffix))
+        if suffix == LORA_MANAGER:
+            meta["to_import"] = is_from_lora_manager(data)
+        other = convert(data, os.path.basename(model_path))
         # Data of another version (a wrong match that the user corrected) must not fill gaps.
         foreign = meta["version_id"] and other.get("version_id") not in (None, meta["version_id"])
         for key, value in other.items():
@@ -107,7 +122,7 @@ def existing(stem, suffixes, siblings=None):
     return {suffix: os.path.join(folder, siblings[key + suffix]) for suffix in suffixes if key + suffix in siblings}
 
 
-def _read_object(path):
+def read_object(path):
     if path is None:
         return {}
     try:
@@ -122,33 +137,37 @@ def _from_main(data):
     meta = dict.fromkeys(META_KEYS)
     for key in ("sha256", "model_name", "version_name", "download_date", "published_at", "base_model",
                 "content_type", "creator"):
-        meta[key] = _text(data.get(key))
+        meta[key] = text_of(data.get(key))
     for key in ("model_id", "version_id", "file_id"):
-        meta[key] = _id(data.get(key))
+        meta[key] = id_of(data.get(key))
     meta["nsfw_level"] = _level(data.get("nsfw_level"))
     for key in ("tags", "trained_words"):
-        meta[key] = _words(data.get(key))
+        meta[key] = words_of(data.get(key))
     return meta
+
+
+def is_from_lora_manager(data):
+    return isinstance(data.get("civitai"), dict) or isinstance(data.get("sha256"), str)
 
 
 def _from_lora_manager(data, file_name):
     """<stem>.metadata.json of ComfyUI-Lora-Manager."""
-    version = _dict(data.get("civitai"))
+    version = dict_of(data.get("civitai"))
     meta = _from_version(version, file_name)
-    name = _text(data.get("model_name"))
-    tips = _dict(_parse(data.get("usage_tips")))
-    base_model = _text(data.get("base_model"))
+    name = text_of(data.get("model_name"))
+    tips = dict_of(_parse(data.get("usage_tips")))
+    base_model = text_of(data.get("base_model"))
     meta.update({
         # Without a CivitAI match that program stores the file name as model name.
-        "model_name": meta["model_name"] or (name if name != _text(data.get("file_name")) else None),
-        "sha256": _text(data.get("sha256")) or meta["sha256"],
+        "model_name": meta["model_name"] or (name if name != text_of(data.get("file_name")) else None),
+        "sha256": text_of(data.get("sha256")) or meta["sha256"],
         "base_model": (base_model if base_model != "Unknown" else None) or meta["base_model"],
-        "tags": _words(data.get("tags")) or meta["tags"],
-        "creator": _text(_dict(version.get("creator")).get("username")),
+        "tags": words_of(data.get("tags")) or meta["tags"],
+        "creator": text_of(dict_of(version.get("creator")).get("username")),
         "nsfw_level": _level(data.get("preview_nsfw_level")) or meta["nsfw_level"],
-        "notes": _text(data.get("notes")),
-        "strength_model": _number(tips.get("strength")),
-        "strength_clip": _number(tips.get("clip_strength")),
+        "notes": text_of(data.get("notes")),
+        "strength_model": number_of(tips.get("strength")),
+        "strength_clip": number_of(tips.get("clip_strength")),
     })
     return meta
 
@@ -159,39 +178,39 @@ def _from_civitai_info(data, file_name):
 
 
 def _from_version(version, file_name):
-    model = _dict(version.get("model"))
+    model = dict_of(version.get("model"))
     raw_files = version.get("files")
     files = [f for f in raw_files if isinstance(f, dict)] if isinstance(raw_files, list) else []
     file = next((f for f in files if f.get("name") == file_name), None) or \
         next((f for f in files if f.get("primary")), {})
     return {
-        "sha256": _text(_dict(file.get("hashes")).get("SHA256")),
-        "file_id": _id(file.get("id")),
-        "model_id": _id(version.get("modelId")),
-        "version_id": _id(version.get("id")),
-        "model_name": _text(model.get("name")),
-        "version_name": _text(version.get("name")),
-        "content_type": _text(model.get("type")),
-        "base_model": _text(version.get("baseModel")),
-        "published_at": _text(version.get("publishedAt")),
-        "trained_words": _words(version.get("trainedWords")),
-        "tags": _words(model.get("tags")),
+        "sha256": text_of(dict_of(file.get("hashes")).get("SHA256")),
+        "file_id": id_of(file.get("id")),
+        "model_id": id_of(version.get("modelId")),
+        "version_id": id_of(version.get("id")),
+        "model_name": text_of(model.get("name")),
+        "version_name": text_of(version.get("name")),
+        "content_type": text_of(model.get("type")),
+        "base_model": text_of(version.get("baseModel")),
+        "published_at": text_of(version.get("publishedAt")),
+        "trained_words": words_of(version.get("trainedWords")),
+        "tags": words_of(model.get("tags")),
         "nsfw_level": _level(version.get("nsfwLevel")),
     }
 
 
 def _from_a1111(data):
     return {
-        "trained_words": _words(data.get("activation text")),
-        "notes": _text(data.get("notes")),
-        "strength_model": _number(data.get("preferred weight")) or None,  # 0 means "not set" there
-        "base_model": _A1111_BASE.get(_text(data.get("sd version"))),
+        "trained_words": words_of(data.get("activation text")),
+        "notes": text_of(data.get("notes")),
+        "strength_model": number_of(data.get("preferred weight")) or None,  # 0 means "not set" there
+        "base_model": _A1111_BASE.get(text_of(data.get("sd version"))),
     }
 
 
 # -- values of other programs are never trusted to have the right type
 
-def _dict(value):
+def dict_of(value):
     return value if isinstance(value, dict) else {}
 
 
@@ -202,11 +221,11 @@ def _parse(text):
         return None
 
 
-def _text(value):
+def text_of(value):
     return (value.strip() or None) if isinstance(value, str) else None
 
 
-def _id(value):
+def id_of(value):
     if isinstance(value, str) and re.fullmatch(r"\d{1,15}", value):
         value = int(value)
     return value if isinstance(value, int) and not isinstance(value, bool) and 0 < value < 10 ** 15 else None
@@ -216,13 +235,13 @@ def _level(value):
     return value if isinstance(value, int) and not isinstance(value, bool) else None
 
 
-def _number(value):
+def number_of(value):
     if isinstance(value, bool) or not isinstance(value, (int, float)) or not abs(value) < 1e15:
         return None
     return value
 
 
-def _words(value):
+def words_of(value):
     if isinstance(value, str):
         value = [value]
     if not isinstance(value, list):
@@ -237,7 +256,7 @@ def write_civitai_meta(model_path, fields):
     """Merge CivitAI values. A value of None never replaces a known one of the same version."""
     path, data = _load_for_write(model_path)
     known = data.get("version_id")
-    if known and fields.get("version_id") and _id(known) != fields["version_id"]:
+    if known and fields.get("version_id") and id_of(known) != fields["version_id"]:
         for key in CIVITAI_KEYS:
             if key != "download_date":  # belongs to the file, not to the version
                 data.pop(key, None)
@@ -248,7 +267,7 @@ def write_civitai_meta(model_path, fields):
 def write_user_meta(model_path, patch):
     """Change user edits. None removes the edit, so CivitAI's value shows again."""
     path, data = _load_for_write(model_path)
-    user = dict(_dict(data.get("lmp")))
+    user = dict(dict_of(data.get("lmp")))
     for key in USER_KEYS:
         if key in patch:
             if patch[key] is None:
@@ -316,7 +335,7 @@ _SDXL_FAMILIES = (("illustrious", "Illustrious"), ("noob", "NoobAI"), ("pony", "
 
 
 def infer_base_model(header):
-    info = _dict(header.get("__metadata__"))
+    info = dict_of(header.get("__metadata__"))
     for key in ("ss_base_model_version", "modelspec.architecture"):
         value = re.sub(r"[^a-z0-9]", "", str(info.get(key) or "").lower())
         found = next((name for prefix, name in _ARCHITECTURES if value.startswith(prefix)), None)
@@ -337,13 +356,13 @@ _TRAINING_FIELDS = {
 
 def training_fields(header, max_tags=30):
     """The few header values a person can use, as text, plus the most frequent training tags."""
-    info = _dict(header.get("__metadata__"))
+    info = dict_of(header.get("__metadata__"))
     fields = {name: str(info[key]) for name, key in _TRAINING_FIELDS.items()
               if info.get(key) not in (None, "", "None")}
     counts = {}
-    for tags in _dict(_parse(info.get("ss_tag_frequency"))).values():
-        for tag, count in _dict(tags).items():
-            if _number(count) is not None and tag.strip():
+    for tags in dict_of(_parse(info.get("ss_tag_frequency"))).values():
+        for tag, count in dict_of(tags).items():
+            if number_of(count) is not None and tag.strip():
                 counts[tag.strip()] = counts.get(tag.strip(), 0) + count
     if counts:
         fields["tags"] = sorted(counts, key=counts.get, reverse=True)[:max_tags]

@@ -119,7 +119,7 @@ class Identify(RepairCase):
         self.assertEqual((meta["file_id"], meta["trained_words"]), (self.mock.version(1001).files[0].id, ["word"]))
         self.assertIsNone(meta["download_date"])
         self.assertTrue(entry.preview)
-        self.assertEqual(self.examples.calls, [("info", 100, "download"), ("enqueue", 100, 1001, "repair")])
+        self.assertEqual(self.examples.calls, [("info", 100, "download"), ("enqueue", 100, 1001, "repair", "refresh")])
         self.assertEqual(await self.hasher.cached(entry.path), None)  # nobody read the whole file
 
     async def test_same_quick_hash_other_size(self):
@@ -247,10 +247,258 @@ class Runs(RepairCase):
         await self.complete("a.safetensors", 1, 100, 1001)
         self.assertEqual((await self.repair.estimate(category="loras"))["models"], 0)
         row = await self.run_all()
-        self.assertEqual((row["status"], self.numbers(row)), ("done", (1, 1, 1, 0, 0)))
-        self.assertEqual(self.mock.requests, [])
-        # Whether the images are really there is what Examples finds out.
-        self.assertEqual(self.examples.calls, [("enqueue", 100, 1001, "repair")])
+        self.assertEqual((row["status"], self.numbers(row)), ("done", (0, 0, 0, 0, 0)))
+        self.assertEqual((self.mock.requests, self.examples.calls), ([], []))
+
+    async def test_only_what_is_not_complete(self):
+        """One click for a whole category: new files and gaps are filled, the rest costs nothing."""
+        for i, state in enumerate(("done", "none", "waiting", "partial", "paused", None, "done")):
+            await self.complete(f"{i}.safetensors", i, 100 + i, 1000 + i)
+            if state:
+                self.examples.set(1000 + i, state)
+            else:
+                del self.examples.jobs[1000 + i]
+        self.examples.damaged = {1006}
+        new = await self.model("new.safetensors", seed=20)
+        self.online(200, 2001, new)
+        self.assertEqual((await self.repair.estimate(category="loras"))["models"], 5)
+        self.assertEqual(self.numbers(await self.run_all()), (5, 5, 5, 0, 0))
+        self.assertEqual({call[2] for call in self.examples.calls if call[0] == "enqueue"}, {1003, 1004, 1005, 1006, 2001})
+        self.examples.damaged = set()
+        self.assertEqual((await self.repair.estimate(category="loras"))["models"], 0)
+
+    async def reopen(self):
+        """The program is restarted. What Examples knows is in the database."""
+        jobs, files = self.examples.jobs, self.examples.files
+        await self.close()
+        await self.open()
+        self.examples.jobs, self.examples.files = jobs, files
+        await self.repair.resume()
+
+    async def test_goes_on_after_a_restart_with_the_models_it_had(self):
+        """The user may have declined those that came later. The page asks again about them."""
+        for i in range(3):
+            self.online(100 + i, 1000 + i, await self.model(f"{i}.safetensors", seed=i))
+        unknown = await self.model("unknown.safetensors", seed=30)
+        self.examples.first = "waiting"
+        wide = await self.repair.start(category="loras")
+        await until(lambda: self.activity.get(wide)["phase"] == "examples")
+        self.online(200, 2001, await self.model("beside.safetensors", seed=20))
+        beside = await self.repair.start(ids=[self.library.entries("loras")[-1].id, unknown.id])
+        await until(lambda: self.activity.get(beside)["phase"] == "examples")
+        self.online(300, 3001, await self.model("later.safetensors", seed=21))
+        self.mock.requests.clear()
+        await self.reopen()
+        await until(lambda: all(row["phase"] == "examples" for row in self.activity.rows()))
+        self.assertEqual([self.activity.get(id)["count"] for id in (wide, beside)], [3, 2])
+        self.assertEqual(self.mock.count("by-hash"), 0)  # the unknown file was asked about before the restart
+        self.assertEqual((await self.repair.estimate(category="loras"))["models"], 1)
+
+    async def test_goes_on_after_a_restart_with_models_that_got_another_name(self):
+        for i in range(3):
+            self.online(100 + i, 1000 + i, await self.model(f"S/{i}.safetensors", seed=i))
+        with mock.patch.object(self.client, "version_by_hash", side_effect=LmpError("offline")):
+            row = await self.run_all(category="loras")
+        await self.fileops.rename_folder("loras", "S", "T")
+        await self.fileops.rename(self.library.entries("loras")[0], "other name")
+        await self.reopen()
+        await self.library.scan("loras")
+        row = self.activity.get(row["id"])
+        await self.repair.retry(row["id"])
+        await until(lambda: row["status"] == "done")
+        self.assertEqual(self.numbers(row), (3, 3, 3, 0, 0))
+
+    async def test_chosen_models_that_another_run_has_completed(self):
+        entries = [await self.model(f"{i}.safetensors", seed=i) for i in range(4)]
+        for i, entry in enumerate(entries):
+            self.online(100 + i, 1000 + i, entry)
+        with mock.patch.object(self.client, "version_by_hash", side_effect=LmpError("offline")):
+            chosen = await self.run_all(ids=[entry.id for entry in entries[:3]])
+        await self.run_all(ids=[entries[0].id])
+        self.assertEqual(set(chosen["_scope"]["ids"]), {entry.id for entry in entries[1:3]})
+        row = await self.run_all(category="loras")
+        self.assertEqual(self.numbers(row), (3, 3, 3, 0, 0))
+        self.assertIsNone(self.activity.get(chosen["id"]))
+
+    async def test_retry_of_a_row_that_a_wider_run_replaces_meanwhile(self):
+        for i in range(3):
+            self.online(100 + i, 1000 + i, await self.model(f"S/{i}.safetensors", seed=i))
+        with mock.patch.object(self.client, "version_by_hash", side_effect=LmpError("offline")):
+            stopped = await self.run_all(category="loras", folder="S")
+        look = self.examples.incomplete
+        looks = iter((0.2, 0))  # the first one, for the row, takes longer
+
+        async def slow(versions):
+            await asyncio.sleep(next(looks, 0))
+            return await look(versions)
+
+        with mock.patch.object(self.examples, "incomplete", slow):
+            _, id = await asyncio.gather(self.repair.retry(stopped["id"]), self.repair.start(category="loras"))
+        await until(lambda: self.activity.get(id)["status"] == "done")
+        self.assertEqual((self.repair._runs, len(self.activity.rows())), ({}, 1))
+
+    async def test_retry_takes_the_models_it_had_and_a_new_start_takes_all(self):
+        for i in range(2):
+            self.online(100 + i, 1000 + i, await self.model(f"{i}.safetensors", seed=i))
+        with mock.patch.object(self.client, "version_by_hash", side_effect=LmpError("offline")):
+            row = await self.run_all()
+            self.online(300, 3001, await self.model("later.safetensors", seed=21))
+            await self.repair.retry(row["id"])
+            await until(lambda: row["status"] == "attention")
+            self.assertEqual(row["count"], 2)
+        self.assertEqual(await self.repair.start(category="loras"), row["id"])
+        await until(lambda: row["status"] == "done")
+        self.assertEqual(self.numbers(row), (3, 3, 3, 0, 0))
+
+    async def test_model_without_images_is_complete_without_a_cover(self):
+        self.online(100, 1001, await self.model("a.safetensors", seed=1), images=0)
+        for image in self.online(200, 2001, await self.model("b.safetensors", seed=2)):
+            image.missing = True
+        self.examples.set(1001, "none")
+        self.examples.set(2001, "done")
+        self.examples.jobs[2001]["saved"] = 0  # none of them can be fetched
+        self.assertEqual(self.numbers(await self.run_all()), (2, 2, 2, 0, 0))
+        self.assertEqual((await self.repair.estimate(category="loras"))["models"], 0)
+
+    async def test_an_example_image_becomes_the_cover_that_cannot_be_fetched(self):
+        a, b, c = [await self.model(f"{name}.safetensors", seed=seed) for seed, name in enumerate("abc")]
+        for i, entry in enumerate((a, b, c)):
+            self.online(100 + i, 1000 + i, entry)[0].missing = True
+        folder = Path(self.env.data_dir)
+        good = [helpers.make_png(str(folder / f"{n}.png"), 60, 60, (n, 0, 0)) for n in range(2)]
+        broken = folder / "broken.png"
+        broken.write_bytes(b"no picture")
+        self.examples.files = {1000: [({"nsfw_level": 2}, str(broken)), ({"nsfw_level": 1}, good[0])],
+                               1001: [({"nsfw_level": 16}, good[0]), ({"nsfw_level": 2}, good[1])],
+                               1002: [({"nsfw_level": 1}, str(broken))]}
+        row = await self.run_all()
+        self.assertEqual((self.numbers(row), row["warning"]), ((3, 3, 3, 0, 0), "cover_failed"))
+        shown = [(bool(self.again(entry).preview), self.again(entry).meta["nsfw_level"]) for entry in (a, b)]
+        self.assertEqual(shown, [(True, 1), (True, 2 if self.settings.get("nsfw_mode") == "hide" else 16)])
+        self.assertIs(self.again(a).meta["user"]["own_cover"], False)
+        self.assertIsNone(self.again(c).preview)
+        self.assertEqual((await self.repair.estimate(category="loras"))["models"], 0)
+        os.unlink(self.again(a).preview)
+        await self.library.scan("loras", force=True)
+        row = await self.run_all()
+        self.assertEqual((self.numbers(row), row["warning"], bool(self.again(a).preview)), ((1, 1, 1, 0, 0), None, True))
+
+    async def test_a_cover_of_the_user_that_the_library_does_not_know_yet(self):
+        entry = await self.model("a.safetensors", seed=1)
+        self.online(100, 1001, entry)[0].missing = True
+        self.examples.first = "running"
+        row = self.activity.get(await self.repair.start(category="loras"))
+        await until(lambda: row["phase"] == "examples")
+        mine = Path(helpers.make_png(os.path.splitext(entry.path)[0] + ".preview.png", 30, 30))
+        picture = mine.read_bytes()
+        self.examples.files[1001] = [({"nsfw_level": 1}, helpers.make_png(os.path.join(self.env.data_dir, "x.png"), 60, 60))]
+        self.examples.set(1001, "done")
+        await until(lambda: row["status"] == "done")
+        self.assertEqual((self.again(entry).preview, mine.read_bytes()), (str(mine), picture))
+
+    async def test_model_whose_cover_waits_for_its_images(self):
+        for i in range(2):
+            self.online(100 + i, 1000 + i, await self.model(f"{i}.safetensors", seed=i))[0].missing = True
+        self.examples.first = "running"
+        row = self.activity.get(await self.repair.start(category="loras"))
+        await until(lambda: row["phase"] == "examples")
+        found = await self.repair.estimate(category="loras")
+        self.assertEqual((found["models"], found["in_work"]), (0, 2))
+        await self.repair.cancel(row["id"])
+        for version_id in (1000, 1001):
+            self.examples.set(version_id, "running")
+        self.assertEqual((await self.repair.estimate(category="loras"))["models"], 2)
+
+    async def test_images_of_a_model_that_is_gone(self):
+        """CivitAI is asked about it only once a week, but its images may be saved elsewhere."""
+        entry = await self.complete("a.safetensors", 1, 100, 1001)
+        os.unlink(entry.preview)
+        await self.library.scan("loras", force=True)
+        broken = Path(self.env.data_dir, "broken.png")
+        broken.write_bytes(b"no picture")
+        self.examples.files[1001] = [({"nsfw_level": 1}, str(broken))]
+        for _ in range(2):
+            del self.examples.jobs[1001]
+            self.assertEqual((await self.repair.estimate(category="loras"))["models"], 1)
+            self.assertEqual(self.numbers(await self.run_all()), (1, 1, 1, 0, 0))
+            self.assertEqual((await self.repair.estimate(category="loras"))["models"], 0)
+
+    async def test_model_that_has_failed_need_not_wait_for_the_others(self):
+        for i in range(3):
+            self.online(100 + i, 1000 + i, await self.model(f"{i}.safetensors", seed=i))
+        self.examples.first = "running"
+        wide = self.activity.get(await self.repair.start(category="loras"))
+        await until(lambda: wide["phase"] == "examples")
+        self.examples.set(1000, "partial", saved=1, failed=3)
+        self.examples.set(1001, "done")
+        problem = next(row for row in self.activity.rows() if row is not wide)
+        found = await self.repair.estimate(category="loras")
+        self.assertEqual((found["models"], found["in_work"]), (1, 0))
+        self.examples.first = "done"
+        self.assertEqual(await self.repair.start(category="loras"), problem["id"])
+        await until(lambda: problem["status"] == "done")
+        self.assertEqual((wide["status"], self.numbers(wide)), ("running", (3, 2, 1, 1, 0)))
+        self.examples.damaged = {1001}  # somebody has deleted files of one that was complete
+        self.assertEqual((await self.repair.estimate(category="loras"))["models"], 1)
+
+    async def test_renamed_models_stay_with_their_run(self):
+        for i in range(3):
+            self.online(100 + i, 1000 + i, await self.model(f"S/{i}.safetensors", seed=i))
+        identify, go_on = self.repair._identify, asyncio.Event()
+
+        async def slow(entry, full):
+            await go_on.wait()
+            return await identify(entry, full)
+
+        with mock.patch.object(self.repair, "_identify", slow):
+            row = self.activity.get(await self.repair.start(category="loras"))
+            await self.fileops.rename_folder("loras", "S", "T")
+            found = await self.repair.estimate(category="loras")
+            self.assertEqual((found["models"], found["in_work"]), (0, 3))
+            self.assertEqual(await self.repair.start(category="loras"), row["id"])
+            go_on.set()
+            await until(lambda: row["status"] == "done")
+        self.assertEqual((self.numbers(row), len(self.activity.rows())), ((3, 3, 3, 0, 0), 1))
+
+    async def test_a_full_drive_is_named(self):
+        for i in range(2):
+            self.online(100 + i, 1000 + i, await self.model(f"{i}.safetensors", seed=i))
+        self.examples.first = "waiting"
+        row = self.activity.get(await self.repair.start(category="loras"))
+        await until(lambda: row["phase"] == "examples")
+        self.examples.set(1000, "paused", error={"code": "disk_full", "params": {}})
+        found = await self.repair.estimate(category="loras")
+        self.assertEqual((found["models"], found["in_work"], found["waits_for"]["code"]), (0, 1, "disk_full"))
+
+    async def test_a_wider_run_takes_the_place_of_those_that_have_stopped(self):
+        async def stopped(**scope):
+            with mock.patch.object(self.client, "version_by_hash", side_effect=LmpError("civitai_down")):
+                row = await self.run_all(**scope)
+            self.assertEqual((row["status"], row["error"]["code"]), ("attention", "civitai_down"))
+            return row
+
+        for i in range(5):
+            self.online(100 + i, 1000 + i, await self.model(f"S/{i}.safetensors", seed=i))
+        await stopped(category="loras", unmatched=True)
+        await stopped(category="loras", folder="S")
+        self.online(200, 2001, await self.model("c.safetensors", seed=20, category="checkpoints"))
+        self.online(201, 2002, await self.model("d.safetensors", seed=21, category="checkpoints"))
+        other = await stopped(category="checkpoints")
+        row = await self.run_all(category="loras")
+        self.assertEqual(self.numbers(row), (5, 5, 5, 0, 0))
+        self.assertEqual({r["id"] for r in self.activity.rows()}, {other["id"], row["id"]})
+
+        # Also one with the same choice, when its models go on beside a long run.
+        for i in range(2):
+            self.online(300 + i, 3000 + i, await self.model(f"new {i}.safetensors", seed=30 + i))
+        with mock.patch.object(self.client, "version_by_hash", side_effect=LmpError("offline")):
+            again = await self.run_all(category="loras")
+        self.assertEqual(again["status"], "attention")
+        self.examples.first = "running"
+        wide = await self.repair.start(category="checkpoints")
+        beside = await self.repair.start(category="loras")
+        self.assertNotIn(beside, (wide, again["id"]))
+        self.assertIsNone(self.activity.get(again["id"]))
 
     async def test_new_images_are_looked_for_when_somebody_asks_for_this_model(self):
         one = await self.complete("a.safetensors", 1, 100, 1001)
@@ -292,15 +540,17 @@ class Runs(RepairCase):
     async def test_goes_on_after_its_folder_got_another_name(self):
         entry = await self.model("S/deep/a.safetensors", seed=1)
         self.online(100, 1001, entry)
+        self.online(200, 2001, await self.model("S/deep/b.safetensors", seed=2))
         for folder in ("S", "S/deep"):
             with mock.patch.object(self.client, "version_by_hash", side_effect=LmpError("offline")):
                 self.assertEqual((await self.run_all(category="loras", folder=folder))["status"], "attention")
         rows = self.activity.rows()
         await self.fileops.rename_folder("loras", "S", "T")
-        for row, folder in zip(rows, ("T", "T/deep")):
-            self.assertEqual(await self.repair.start(category="loras", folder=folder), row["id"])
-            await until(lambda: row["status"] == "done")
-            self.assertEqual(self.numbers(row), (1, 1, 1, 0, 0))
+        self.assertEqual([row["_scope"]["folder"] for row in rows], ["T", "T/deep"])
+        self.assertEqual(await self.repair.start(category="loras", folder="T"), rows[0]["id"])
+        self.assertEqual(self.activity.rows(), [rows[0]])  # its models are among those of the other one
+        await until(lambda: rows[0]["status"] == "done")
+        self.assertEqual(self.numbers(rows[0]), (2, 2, 2, 0, 0))
         self.assertEqual(self.library.find(entry.id).meta["version_id"], 1001)
 
     async def test_the_problem_of_a_model_that_moved(self):
@@ -336,6 +586,7 @@ class Runs(RepairCase):
     async def test_the_only_models_with_a_question_get_no_answer(self):
         for i in range(3):
             await self.complete(f"{i}.safetensors", i, 100 + i, 1000 + i)
+            self.examples.damaged.add(1000 + i)
         for i in range(3, 6):
             self.online(100 + i, 1000 + i, await self.model(f"{i}.safetensors", seed=i))
             self.mock.fail(f"^/api/v1/models/{100 + i}", 500, times=None)
@@ -487,7 +738,28 @@ class Runs(RepairCase):
         await until(lambda: row["status"] == "done")
         self.assertEqual(self.numbers(row), (7, 7, 1, 0, 6))
 
-    async def test_a_second_wide_run_waits_and_single_ones_do_not(self):
+    async def test_new_files_do_not_wait_for_a_long_run(self):
+        first = await self.model("a.safetensors", seed=1)
+        self.online(100, 1001, first)
+        self.examples.first = "running"
+        wide = await self.repair.start(category="loras")
+        self.assertEqual(await self.repair.start(category="loras"), wide)
+        new = await self.model("new.safetensors", seed=2)
+        other = await self.model("c.safetensors", seed=3, category="checkpoints")
+        self.online(200, 2001, new)
+        self.online(300, 3001, other)
+        found = await self.repair.estimate(category="loras")
+        self.assertEqual((found["models"], found["others"]), (1, 0))
+        beside = [await self.repair.start(category=category) for category in ("loras", "checkpoints")]
+        self.assertEqual(len({wide, *beside}), 3)
+        await until(lambda: {1001, 2001, 3001} <= set(self.examples.jobs))
+        self.assertEqual((await self.repair.estimate(category="loras"))["models"], 0)
+        await until(lambda: all(row["phase"] == "examples" for row in self.activity.rows()))
+        for version_id in (1001, 2001, 3001):
+            self.examples.set(version_id, "done")
+        self.assertEqual([self.numbers(row) for row in self.activity.rows()], [(1, 1, 1, 0, 0)] * 3)
+
+    async def test_a_second_full_run_waits_and_single_ones_do_not(self):
         entry = await self.model("a.safetensors", seed=1)
         other = await self.model("b.safetensors", seed=2)
         self.online(100, 1001, entry)
@@ -495,7 +767,7 @@ class Runs(RepairCase):
         self.examples.first = "running"
         wide = await self.repair.start(category="loras")
         with self.assertRaises(LmpError) as caught:
-            await self.repair.start(category="checkpoints")
+            await self.repair.start(category="checkpoints", full=True)
         self.assertEqual((caught.exception.code, caught.exception.status), ("task_running", 409))
         single = await self.repair.start(ids=[entry.id])
         self.assertNotEqual(single, wide)
@@ -522,7 +794,7 @@ class Runs(RepairCase):
         row = self.activity.get(row["id"])
         await self.repair.resume()
         await until(lambda: row["status"] == "done")
-        self.assertEqual(self.numbers(row), (2, 2, 1, 0, 1))
+        self.assertEqual(self.numbers(row), (1, 1, 1, 0, 0))  # the other one is unknown, and that is known
         self.assertEqual(self.mock.count("by-hash"), 2)
 
     async def test_folder_ids_and_nothing(self):
@@ -543,7 +815,7 @@ class Runs(RepairCase):
         missing = await self.complete("c.safetensors", 3, 300, 3001)
         del self.examples.jobs[3001]
         self.assertEqual(await self.repair.estimate(category="loras"),
-                         {"models": 2, "others": 0, "known_bytes_per_model": 30, "free": 10**12})
+                         {"models": 2, "others": 0, "in_work": 0, "waits_for": None, "known_bytes_per_model": 30, "free": 10**12})
         only_new = await self.repair.estimate(category="loras", unmatched=True)
         self.assertEqual((only_new["models"], only_new["others"]), (1, 1))
         only_new = await self.repair.estimate(category="loras", unmatched=True, full=True)

@@ -6,7 +6,8 @@
 <dir>/<model id>/<version id>/thumbs/<name>.webp    450 px wide
 
 The files on disk are the progress. A job makes the list, looks what exists and fetches the rest. It only adds:
-what CivitAI no longer has stays here and is marked with online: false.
+what CivitAI no longer has stays here and is marked with online: false. What an older manager has saved takes the
+place of images that CivitAI no longer has (Examples.older); a picture of the user himself is marked with own: true.
 """
 
 import asyncio
@@ -26,7 +27,7 @@ from .civitai import (IMAGES_PER_PAGE, image_json, image_uuid, in_thread, model_
                       usable_username)
 from .sanitize import sanitize_html
 from .util import (LmpError, LockTable, MEDIA_EXTS, TMP_SUFFIX, is_inside, now_str, path_key, read_json, replace_retry,
-                   write_json_atomic)
+                   sniff_media, write_json_atomic)
 
 log = logging.getLogger("lora_manager_plus")
 
@@ -43,6 +44,7 @@ NOTIFY_WAIT = 0.5
 SOURCES = ("repair", "download", "user")  # who asked; a later one replaces an earlier one of an unfinished job
 LIST_LIMIT = 20        # /models never lists more; a list of this length was cut off
 MAX_PAGES = 2          # of IMAGES_PER_PAGE each
+BLURRED = 4            # the lowest level of an image that is blurred
 
 _NUMBER = re.compile(r"[1-9][0-9]{0,14}")  # "07" is not our name for 7
 _FILE = re.compile(r"[0-9A-Za-z-]{1,64}\.(?:" + "|".join(MEDIA_EXTS) + ")")
@@ -57,6 +59,8 @@ class _Job:
     refresh: bool = False
     complete: dict | None = None            # the state and error of a version of which no image is missing
     images: list | None = None              # None until the list is known
+    copies: dict = field(default_factory=dict)  # image_key → a file of an older manager, for what CivitAI has no more
+    guessed: dict = field(default_factory=dict)  # image_key → (level, prompt fits) of a copy that may show another one
     todo: deque = field(default_factory=deque)
     tasks: set = field(default_factory=set)
     steps: int = 0                          # tasks whose work has not ended yet
@@ -80,6 +84,7 @@ class Examples:
         self._settings = settings
         self._thumbs = thumbs
         self._on_change = on_change
+        self.older = None                   # async (version id) → older.Saved, or None
         self._default_dir = None
         self._rows = {}                     # version id → its row of the table example_jobs
         self._jobs = {}                     # version id → unfinished job
@@ -200,7 +205,8 @@ class Examples:
             if source == "user":
                 await self._change_info(
                     model_id, lambda info: _version_entry(info, version_id).update(saved_by="user"))
-            self._notify(version_id)
+            saved = sum(image["saved"] for image in images)  # somebody may have deleted what CivitAI no longer has
+            self._set(version_id, saved=saved, removed=len(images) - saved)
             return
         self._add(_Job(model_id, version_id, source, time.time(), refresh, complete))
 
@@ -336,6 +342,8 @@ class Examples:
     async def _make_list(self, job):
         self._set(job.version_id, state="running", error=None)
         model = listing = None
+        older = await self.older(job.version_id) if self.older else None
+        job.copies, job.guessed = (older.files, older.guessed) if older else ({}, {})
         known = await in_thread(self._saved_images, job.model_id, job.version_id)
         if job.refresh:
             known = [image for image in known if image["meta"]]  # perhaps the others have a prompt by now
@@ -359,15 +367,27 @@ class Examples:
         elif listing and listing.limited:
             job.note = {"code": "examples_limit", "params": {"max": MAX_PAGES * IMAGES_PER_PAGE}}
 
+        gone = bool(older and older.model and job.note) and listing is None
+        saved_by = "user" if job.source == "user" else None
+
         def merge(info):
+            found = listing
+            if gone and not _known_version(info, job.version_id):
+                _merge_model(info, model_info(older.model, self._picture), saved_by)
+            if gone and not _version_entry(info, job.version_id).get("images"):
+                found = Listing([dict(image) for image in older.images], unsure=True)
             if model:
-                _merge_model(info, model_info(model, self._picture), "user" if job.source == "user" else None)
+                _merge_model(info, model_info(model, self._picture), saved_by)
             elif info and job.note:
                 info["gone"] = info.get("gone") or now_str()
-            return _merge_images(info, job, listing) if info else []
+            if not info:
+                return []
+            # A job that ended early has not noted what it had saved.
+            _match_files(self._folder(job.model_id, job.version_id), _version_entry(info, job.version_id).get("images") or [])
+            return _merge_images(info, job, found, older)
 
         images = await self._change_info(job.model_id, merge)
-        todo = await in_thread(_missing_files, self._folder(job.model_id, job.version_id), images)
+        todo = await in_thread(_missing_files, self._folder(job.model_id, job.version_id), images, job.copies)
         job.images, job.todo = images, deque(todo)
         if job.complete and any(not image["file"] for image in todo):  # the author has added some
             job.complete = None
@@ -402,17 +422,45 @@ class Examples:
     async def _save_files(self, job, image):
         folder, name = self._folder(job.model_id, job.version_id), _stem(image)
         if not image["file"]:
-            image["file"] = await self._download(original_url(image["url"]), folder, name, MAX_BYTES)
+            image["file"] = await self._original_or_copy(job, image, folder, name)
             image["saved"] = True
             self._count(job)
         if await unbroken(self._thumbs.make(os.path.join(folder, image["file"]),
                                             os.path.join(folder, "thumbs", f"{name}.webp"))):
             image["thumb"] = f"{name}.webp"
             return
+        if not image["thumb_url"]:
+            return
         try:
             image["thumb"] = await self._download(image["thumb_url"], os.path.join(folder, "thumbs"), name, MAX_BYTES)
         except (LmpError, OSError):
             log.info("no small picture for example image %s", name)
+
+    async def _original_or_copy(self, job, image, folder, name):
+        """The file name of an image: the original from CivitAI, else the copy that an older manager has saved."""
+        key, before = image_key(image), dict(image)
+        copy = job.copies.get(key)
+        try:
+            if not image["online"]:
+                raise LmpError("not_found", status=404)
+            return await self._download(original_url(image["url"]), folder, name, MAX_BYTES)
+        except LmpError as error:
+            if copy and error.code == "not_found":
+                image["online"] = False
+                if key in job.guessed:
+                    level, prompt_fits = job.guessed[key]
+                    image.update(guessed=True, nsfw_level=max(image["nsfw_level"], level))
+                    if not prompt_fits:
+                        image.update(meta=None, has_meta=False)
+                    # Before the file is there: nobody may see it with the level of another image.
+                    await self._change_info(job.model_id, lambda info: _update_image(info, job.version_id, image))
+                file = await in_thread(_copy_media, copy, folder, name)
+                if file:
+                    return file
+                image.clear()
+                image.update(before)
+            job.copies.pop(key, None)
+            raise
 
     async def _download(self, url, folder, name, max_bytes):
         temp = os.path.join(folder, name + TMP_SUFFIX)
@@ -466,7 +514,8 @@ class Examples:
         if self._jobs.get(job.version_id) is not job:
             return
         saved = sum(1 for image in job.images if image["file"])
-        removed = sum(1 for image in job.images if not image["file"] and not image["online"])
+        removed = sum(1 for image in job.images
+                      if not image["file"] and not image["online"] and image_key(image) not in job.copies)
         self._rows[job.version_id].update(expected=len(job.images), saved=saved, removed=removed, failed=job.failed)
         self._touched.add(job.version_id)
         if self._timer is None:
@@ -530,6 +579,18 @@ class Examples:
         _match_files(self._folder(model_id, version_id), images)
         return images if all(image["file"] or not image["online"] for image in images) else None
 
+    async def incomplete(self, versions):
+        """Which of these finished versions lack files that were there: {version_id: model_id} → version ids."""
+        def look():
+            if not os.path.isdir(os.path.dirname(self.dir())):  # the drive is away, and the images with it
+                return set()
+            # To open thousands of files can take half a minute, to count them does not.
+            return {version_id for version_id, model_id in versions.items()
+                    if len(_media_files(self._folder(model_id, version_id))) < self._rows[version_id]["saved"]
+                    and self._complete_set(model_id, version_id) is None}
+
+        return await in_thread(look) if versions else set()
+
     async def save_info(self, raw_model, saved_by):
         """Write or merge the texts of all versions. saved_by: "download", "user", or None to keep what is there."""
         await self._change_info(
@@ -587,6 +648,17 @@ class Examples:
             return shown
 
         return await in_thread(job)
+
+    async def saved_files(self, model_id, version_id):
+        """[(image, file)] of the images of a version that are on the disk, in the order of the list."""
+        def job():
+            images, folder = self._saved_images(model_id, version_id), self._folder(model_id, version_id)
+            _match_files(folder, images)
+            return [(image, os.path.join(folder, image["file"])) for image in images if image["file"]]
+
+        # On Windows nobody can read a file that is just being replaced.
+        async with self._locks.hold(os.path.join(self._folder(model_id), "info.json")):
+            return await in_thread(job)
 
     async def online_images(self, model_id, version_id):
         """The same list as a job would make, without saving anything. The client keeps the answers for 5 minutes."""
@@ -699,11 +771,11 @@ async def list_images(client, model, version_id, fresh=False, known=()):
     listed = (raw or {}).get("images") or []
     images = {}
     for image in map(image_json, listed):
-        images.setdefault(_key(image), image)
+        images.setdefault(image_key(image), image)
     for image in map(image_json, detail.get("images") or []):
-        images.setdefault(_key(image), image).update(meta=image["meta"], has_meta=image["meta"] is not None)
+        images.setdefault(image_key(image), image).update(meta=image["meta"], has_meta=image["meta"] is not None)
     for old in known:
-        image = images.get(_key(old))
+        image = images.get(image_key(old))
         if image and image["meta"] is None and (old["meta"] or not old["has_meta"]):
             image.update(meta=old["meta"], has_meta=old["has_meta"])
 
@@ -736,10 +808,10 @@ async def _ask_for_creator(client, version_id, creator, images, listing, cut_off
             if (item.get("username") or "").lower() != creator.lower():
                 continue
             image = image_json(item)
-            if _key(image) in images:
-                images[_key(image)]["meta"] = images[_key(image)]["meta"] or image["meta"]
+            if image_key(image) in images:
+                images[image_key(image)]["meta"] = images[image_key(image)]["meta"] or image["meta"]
             else:
-                more.setdefault(_key(image), (item.get("postId") or 0, image))
+                more.setdefault(image_key(image), (item.get("postId") or 0, image))
         cursor = answer["next_cursor"]
         if not cursor or not (cut_off or any(_lacks_prompt(image) for image in images.values())):
             break
@@ -754,7 +826,7 @@ def _lacks_prompt(image):
     return image["has_meta"] and image["meta"] is None
 
 
-def _key(image):
+def image_key(image):
     """The same for one image in every answer. File names are not."""
     return image["uuid"] or image["image_id"] or image["url"]
 
@@ -764,7 +836,7 @@ def _stem(image):
 
 
 def _digest(text):
-    return hashlib.sha256(text.encode("utf-8")).hexdigest()[:32]
+    return hashlib.sha256(text.encode("utf-8", "surrogatepass")).hexdigest()[:32]
 
 
 # ---------------------------------------------------------------- the content of info.json
@@ -796,9 +868,9 @@ def _known_version(info, version_id):
 
 def _is_worth_keeping(info, version_id):
     """Images that were saved on purpose, that CivitAI no longer has, or that info.json says too little about."""
-    version = _known_version(info, version_id)
-    return bool(not version or version.get("gone") or info.get("gone")
-                or _version_entry(info, version_id).get("saved_by") != "download")
+    version, entry = _known_version(info, version_id), _version_entry(info, version_id)
+    return bool(not version or version.get("gone") or info.get("gone") or entry.get("saved_by") != "download"
+                or any(image.get("saved") and not image.get("online") for image in entry.get("images") or ()))
 
 
 def _merge_model(info, model, saved_by):
@@ -818,22 +890,39 @@ def _newer(old, new):
     return {**old, **{key: value for key, value in new.items() if key not in old or value not in (None, "", [])}}
 
 
-def _merge_images(info, job, listing):
+def _merge_images(info, job, listing, older=None):
     entry = info["examples"].setdefault(str(job.version_id), {"images": []})
     _mark(entry, job)
-    old = {_key(image): image for image in entry["images"]}
+    old = {image_key(image): image for image in entry["images"]}
     if listing:
         images = []
         for image in listing.images:
-            before = old.pop(_key(image), None)
-            if before and image["meta"] is None:
+            before = old.pop(image_key(image), None)
+            if before and before.get("guessed") and before["saved"]:
+                image = before  # the file may show another image than the one that CivitAI describes
+            elif before and image["meta"] is None:
                 image = {**image, "meta": before["meta"], "has_meta": image["has_meta"] or before["has_meta"]}
             images.append({**image, "file": None, "thumb": None})
         # An incomplete list says nothing about the images that are not in it.
         complete = not listing.error and not listing.limited and not listing.unsure
         images += [{**image, "online": image["online"] and not complete} for image in old.values()]
         entry["images"] = images
+    if older:
+        listed = set(map(image_key, entry["images"]))
+        level = max((image["nsfw_level"] for image in entry["images"] if not image.get("own")), default=0)
+        added = [{**image, "online": False, "file": None, "thumb": None} for image in older.images + older.own
+                 if image_key(image) in older.files and image_key(image) not in listed]
+        for image in added:
+            if image.get("own") and level >= BLURRED:  # of an adult model, and the user has given it no level
+                image["nsfw_level"] = image["nsfw_level"] or level
+        entry["images"] = entry["images"] + added
     return entry["images"]
+
+
+def _update_image(info, version_id, image):
+    for known in _version_entry(info, version_id).get("images") or ():
+        if image_key(known) == image_key(image):
+            known.update({**image, "file": None, "thumb": None})
 
 
 def _mark(entry, job):
@@ -869,13 +958,35 @@ def _match_files(folder, images):
         image["saved"] = image["file"] is not None
 
 
-def _missing_files(folder, images):
-    """The images that still need work. Creates the folders for them."""
+def _missing_files(folder, images, copies=()):
+    """The images that still need work. Creates the folders for them. copies: the image_key of those with a copy."""
     _match_files(folder, images)
-    todo = [image for image in images if (not image["thumb"] if image["file"] else image["online"])]
+    todo = [image for image in images
+            if (not image["thumb"] if image["file"] else image["online"] or image_key(image) in copies)]
     if todo:
         os.makedirs(os.path.join(folder, "thumbs"), exist_ok=True)
     return todo
+
+
+def _copy_media(source, folder, name):
+    """Copy a picture or video of another program under our name. Returns the file name, None when it is unusable."""
+    temp = os.path.join(folder, name + TMP_SUFFIX)
+    try:
+        with open(source, "rb") as f:
+            ext = sniff_media(f.read(32))
+        if ext is None or os.path.getsize(source) > MAX_BYTES:
+            return None
+    except OSError as error:
+        log.info("cannot read %s: %s", source, error)
+        return None
+    try:
+        shutil.copyfile(source, temp)
+        replace_retry(temp, os.path.join(folder, f"{name}.{ext}"))
+    except BaseException:
+        if os.path.exists(temp):
+            os.unlink(temp)
+        raise
+    return f"{name}.{ext}"
 
 
 def _names(folder):

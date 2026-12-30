@@ -27,7 +27,7 @@ log = logging.getLogger("lora_manager_plus")
 READERS = 16
 WAVE = 128          # files read before the next batch of cards appears
 CHUNK = 1000        # entries put into the index without giving the event loop a turn
-INDEX_VERSION = 1   # part of every signature: a higher number makes the next scan read all sidecars again
+INDEX_VERSION = 2   # part of every signature: a higher number makes the next scan read all sidecars again
 NEVER = float("-inf")
 CIVITAI_SITE = "https://civitai.red"
 
@@ -853,7 +853,7 @@ def _from_rows(rows, roots):
             entries.append(Entry(
                 id=key.rpartition("/")[2], category=category, root_index=index, root=root, path=path, rel=rel,
                 folder=folder, stem=os.path.splitext(name)[0], size=size, mtime_ns=mtime_ns, dev=int(dev), ino=int(ino),
-                offline=False, meta={k: stored["meta"][k] for k in sidecar.META_KEYS}, preview=preview,
+                offline=False, meta={k: stored["meta"].get(k) for k in sidecar.META_KEYS}, preview=preview,
                 preview_type=media_kind(preview) if preview else None, preview_mtime=stored["preview_mtime"],
                 side_sig=side_sig))
         except (KeyError, ValueError, TypeError):

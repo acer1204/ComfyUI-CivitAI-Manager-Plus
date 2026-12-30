@@ -394,7 +394,7 @@ class Api:
         return {
             "items": [library.to_card(entry) for entry in entries[(page - 1) * size:page * size]],
             "total": len(entries), "page": page, "pages": pages, "scanning": library.scanning(category),
-            "unmatched": await self.services.repair.unmatched(category),
+            **await self._incomplete(category),
         }
 
     async def model_ids(self, request):
@@ -404,7 +404,12 @@ class Api:
     async def model_cards(self, request):
         """The cards of a list that is shown already, in its order."""
         return {"items": [self.services.library.to_card(entry) for entry in self._known(request.query.getall("id", ()))],
-                "unmatched": await self.services.repair.unmatched(request.query.get("category"))}
+                **await self._incomplete(request.query.get("category"))}
+
+    async def _incomplete(self, category):
+        """How many models of a category the page offers to complete."""
+        repair = self.services.repair
+        return {"unmatched": await repair.unmatched(category), "to_import": repair.to_import(category)}
 
     def _entry(self, request):
         """The page may still show a model as it was before another window renamed or moved it."""
@@ -555,17 +560,20 @@ class Api:
     # ------------------------------------------------------------ long work
 
     async def repair(self, request, body):
-        return {"row_id": await self.services.repair.start(
-            **self._scope(body), unmatched=field(body, "unmatched", bool, False), full=field(body, "full", bool, False))}
+        return {"row_id": await self.services.repair.start(**self._scope(body), **self._choice(body))}
 
     async def estimate(self, request, body):
-        found = await self.services.repair.estimate(
-            **self._scope(body), unmatched=field(body, "unmatched", bool, False), full=field(body, "full", bool, False))
-        return {"models": found["models"], "others": found["others"],
+        found = await self.services.repair.estimate(**self._scope(body), **self._choice(body))
+        return {"models": found["models"], "others": found["others"], "in_work": found["in_work"],
+                "waits_for": found["waits_for"],
                 "bytes_per_model": found["known_bytes_per_model"], "free": found["free"]}
 
+    def _choice(self, body):
+        """Which models of the scope, and how."""
+        return {name: field(body, name, bool, False) for name in ("unmatched", "to_import", "full")}
+
     async def check_updates(self, request, body):
-        return {"task": self.services.updates.check(**self._scope(body)).as_dict()}
+        return {"task": self.services.check_updates(**self._scope(body)).as_dict()}
 
     async def scan_duplicates(self, request, body):
         return {"task": self.services.fileops.duplicates_scan(self._known_category(body)).as_dict()}

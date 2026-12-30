@@ -50,7 +50,7 @@ class Reading(Case):
         meta = sidecar.read_meta(self.model)
         self.assertEqual(set(meta), set(sidecar.META_KEYS))
         self.assertEqual((meta["tags"], meta["trained_words"], meta["user"]), ([], [], {}))
-        self.assertEqual({v for k, v in meta.items() if k not in ("tags", "trained_words", "user")}, {None})
+        self.assertEqual({v for k, v in meta.items() if k not in ("tags", "trained_words", "user", "to_import")}, {None})
 
     def test_file_of_the_sd_webui_extension(self):
         self.put(".json", {"sha256": "0D9B", "model_id": 122359, "version_id": 135867, "model_name": "Detail Tweaker XL",
@@ -132,7 +132,7 @@ class Reading(Case):
             with self.subTest(suffix, text=text[:40]):
                 self.put(suffix, text)
                 meta = sidecar.read_meta(self.model)
-                self.assertEqual({v for k, v in meta.items() if k not in ("tags", "trained_words", "user")}, {None})
+                self.assertEqual({v for k, v in meta.items() if k not in ("tags", "trained_words", "user", "to_import")}, {None})
                 os.unlink(self.stem + suffix)
 
     def test_byte_order_mark(self):

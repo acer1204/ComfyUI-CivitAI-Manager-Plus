@@ -150,10 +150,11 @@ function outcome(row) {
 
 function result(row) {
   if (isRun(row)) {
+    const away = row.warning === "older_examples_away";  // others are about one model
     const note = [
-      row.not_found && t("downloads.runUnknown", { n: num(row.not_found) }), row.failed && t("downloads.runFailed", { n: num(row.failed) }),
+      away && errorText({ code: row.warning }), row.not_found && t("downloads.runUnknown", { n: num(row.not_found) }), row.failed && t("downloads.runFailed", { n: num(row.failed) }),
     ].filter(Boolean).join(t("downloads.next"));
-    return { ok: true, text: t("downloads.runDone", { n: num(row.ok) }), note };
+    return { ok: !away, text: t(away ? "downloads.runWarned" : "downloads.runDone", { n: num(row.ok) }), note };
   }
   if (row.not_found) return { ok: false, text: t("downloads.unknown") };
   if (row.kind === "download" && !row.installed_id) return { ok: false, text: t("downloads.gone") };

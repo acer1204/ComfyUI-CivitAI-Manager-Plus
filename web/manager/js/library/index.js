@@ -113,11 +113,12 @@ function createLibrary(root, ctx) {
     label: t(`library.sort.${sort}.${order}`), checked: `${sort}.${order}` === currentSort(), run: () => setSort(`${sort}.${order}`),
   })), { label: t("library.sort"), icon: "sort", kind: "plain", iconOnly: false, class: "library-sort" });
   const size = slider({ label: t("library.card.size"), ...CARD_SIZES, value: cardSize(), onInput: grid.setCardWidth, onChange: saveCardSize });
+  const refreshButton = button(t("library.refresh"), {
+    icon: "refresh", write: true, class: "library-refresh", title: t("library.refresh.hint"), onClick: () => jobs.renew(state.category),
+  });
   const more = moreButton(() => [
-    { label: t("repair"), icon: "images", write: true, run: () => startRepair({ category: state.category }) },
     { label: t("library.updates.check"), icon: "update", write: true, run: () => jobs.checkUpdates({ category: state.category }) },
     { label: t("library.duplicates.find"), icon: "duplicates", write: true, run: findDuplicates },
-    { label: t("library.scan"), icon: "refresh", write: true, run: () => jobs.rescan(state.category) },
   ], { kind: "plain", iconOnly: false, class: "library-more" });
   const banner = h("div", { class: "banner", hidden: true });
   const count = h("span", { class: "muted", aria: { live: "polite" } });
@@ -127,7 +128,7 @@ function createLibrary(root, ctx) {
     grid, actions: selectionActions, menu: () => selectionMenu(false), onSelectAll: selectAll, total: () => answer?.total || 0,
   });
   root.append(folders.el, h("div", { class: "pane library" },
-    h("div", { class: "toolbar" }, folderButton, category, categoryButton, sortButton, size, h("div", { class: "spacer" }), more),
+    h("div", { class: "toolbar" }, folderButton, category, categoryButton, sortButton, size, h("div", { class: "spacer" }), refreshButton, more),
     jobs.el, banner, conditions, bar, scroll));
   showSort();
 
@@ -343,7 +344,7 @@ function createLibrary(root, ctx) {
       icon: "download", title: t("library.empty.library", { name }), text: t("library.empty.libraryText", { path: roots[0]?.path || "" }),
       actions: [
         { label: t("tab.browse"), icon: "globe", kind: "primary", run: () => ctx.navigate("browse") },
-        { label: t("library.scan"), icon: "refresh", write: true, run: () => jobs.rescan(state.category) },
+        { label: t("library.refresh"), icon: "refresh", write: true, run: () => jobs.renew(state.category) },
       ],
     });
   }
@@ -374,19 +375,24 @@ function createLibrary(root, ctx) {
     if (focused) conditions.querySelector("button").focus();
   }
 
-  /** Files without data that nobody has asked CivitAI about. ✕ hides the line until there are more of them. */
+  /** Models that ComfyUI-Lora-Manager has left, else files without data that nobody has asked CivitAI about.
+      ✕ hides the line until there are more of them. */
   function drawBanner() {
-    const key = `library.seen.${state.category}`;
-    const unmatched = answer?.unmatched || 0;
-    if (answer && unmatched < ui.get(key, 0)) ui.set(key, unmatched);
-    banner.hidden = Boolean(state.view) || !canWrite() || repairing || unmatched <= ui.get(key, 0);
+    const lines = [["to_import", "library.banner.older"], ["unmatched", "library.banner.text"]].map(([choice, text]) => {
+      const key = `library.seen.${choice === "unmatched" ? "" : `${choice}.`}${state.category}`;
+      const n = answer?.[choice] || 0;
+      if (answer && n < ui.get(key, 0)) ui.set(key, n);
+      return { choice, text, key, n, isNew: n > ui.get(key, 0) };
+    });
+    const line = lines.find(({ isNew }) => isNew);
+    banner.hidden = Boolean(state.view) || !canWrite() || repairing || !line;
     if (banner.hidden) return;
-    banner.replaceChildren(icon("images"), h("span", {}, t("library.banner.text", { n: num(unmatched) })),
-      button(t("repair"), { kind: "primary", write: true, onClick: () => startRepair({ category: state.category, unmatched: true }) }),
+    banner.replaceChildren(icon("images"), h("span", {}, t(line.text, { n: num(line.n) })),
+      button(t("repair"), { kind: "primary", write: true, onClick: () => startRepair({ category: state.category, [line.choice]: true }) }),
       button(t("library.banner.hide"), {
         kind: "quiet", icon: "close", iconOnly: true,
         onClick() {
-          ui.set(key, unmatched);
+          ui.set(line.key, line.n);
           drawBanner();
         },
       }));

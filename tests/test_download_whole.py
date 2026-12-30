@@ -123,7 +123,19 @@ class Whole(unittest.IsolatedAsyncioTestCase):
         before = len(self.mock.requests)
         repair = self.activity.get(await self.repair.start(category="loras"))
         await until(lambda: repair["status"] == "done")
-        self.assertEqual((repair["ok"], len(self.mock.requests)), (1, before))
+        self.assertEqual((repair["count"], len(self.mock.requests)), (0, before))
+
+        # Somebody has deleted a picture: only that one is fetched.
+        Path(self.examples.dir(), "100", "1001", self.saved()[2]).unlink()
+        self.assertEqual((await self.repair.estimate(category="loras"))["models"], 1)
+        repair = self.activity.get(await self.repair.start(category="loras"))
+        await until(lambda: repair["status"] == "done")
+        self.assertEqual((repair["count"], repair["ok"], len(self.saved())), (1, 1, 5))
+        self.assertEqual(sum("/original" in str(request) for request in self.mock.requests[before:]), 1)
+
+        # The whole drive is away: that is no reason to fetch everything again.
+        with mock.patch.object(self.examples, "dir", lambda: str(Path(self.env.data_dir, "away", "examples"))):
+            self.assertEqual((await self.repair.estimate(category="loras"))["models"], 0)
 
     async def test_restart_in_the_middle(self):
         images = self.publish(images=6)
@@ -241,10 +253,11 @@ class Whole(unittest.IsolatedAsyncioTestCase):
             self.mock.fail(images[0].uuid + "/original", 500, times=1)
             row = await self.download()
             await until(lambda: row["installed_id"] and row["examples"])
-            repair = self.activity.get(await self.repair.start(category="loras"))
+            repair = self.activity.get(await self.repair.start(ids=[row["installed_id"]]))
             await until(lambda: repair["phase"] == "examples")
             await self.downloads.cancel(row["id"])
-        self.assertEqual((repair["status"], self.examples.state(1001)["state"]), ("running", "running"))
+        self.assertEqual(repair["status"], "running")
+        self.assertIn(self.examples.state(1001)["state"], ("waiting", "running"))
         await self.examples.cancel(1001)
         await self.examples.retry(1001)
 

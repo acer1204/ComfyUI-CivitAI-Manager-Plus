@@ -224,6 +224,8 @@ class MockCivitai:
         self._ports = (port, cdn_port)
         self._runners = []
         self._models = {}
+        self._left = []  # images of removed models that are still served
+        self.hold_media = None  # an asyncio.Event: originals wait until it is set
         self._next_id = 7000000
         self._faults = []
         self._cuts = []
@@ -317,8 +319,11 @@ class MockCivitai:
         self.version(version_id).images.extend(added)
         return added
 
-    def remove_model(self, model_id):
-        del self._models[model_id]
+    def remove_model(self, model_id, keep_images=False):
+        """keep_images: their addresses still work, as they often do on CivitAI."""
+        model = self._models.pop(model_id)
+        if keep_images:
+            self._left += [image for version in model.versions for image in version.images]
 
     def remove_version(self, version_id):
         self._owner(version_id).versions.remove(self.version(version_id))
@@ -595,9 +600,12 @@ class MockCivitai:
 
     async def serve_media(self, request):
         wanted, options = request.match_info["uuid"], request.match_info["options"]
-        image = next((i for m in self._models.values() for v in m.versions for i in v.images if i.uuid == wanted), None)
+        served = [i for m in self._models.values() for v in m.versions for i in v.images] + self._left
+        image = next((i for i in served if i.uuid == wanted), None)
         if image is None or image.missing:
             return web.Response(status=404)
+        if self.hold_media and options.startswith("original"):
+            await self.hold_media.wait()
         data = await asyncio.to_thread(self._media, image, options)
         # The type follows the address, as the real addresses do: only the bytes tell what the file is.
         named = "video/mp4" if request.match_info["file"].endswith(".mp4") else "image/jpeg"

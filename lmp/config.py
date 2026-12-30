@@ -23,6 +23,7 @@ DEFAULTS = {
     "examples_dir": "",
     "page_size": 100,
     "proxy": "",
+    "import_on_check": True,
 }
 CHOICES = {"nsfw_mode": ("hide", "blur", "show"), "page_size": (20, 50, 100)}
 TEMPLATE_TOKENS = ("base_model", "author", "model_name", "version_name", "type", "first_tag")
@@ -114,6 +115,10 @@ def _check(key, value):
 
     if key in CHOICES:
         if isinstance(value, bool) or value not in CHOICES[key]:
+            bad()
+        return value
+    if isinstance(DEFAULTS[key], bool):
+        if not isinstance(value, bool):
             bad()
         return value
     if key == "max_concurrent":

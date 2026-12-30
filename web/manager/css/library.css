@@ -56,7 +56,7 @@
 .delete-examples input { margin-top: 2px; }
 .delete-examples small { display: block; color: var(--muted); }
 
-/* ---- phones: folder, type, order and 更多 in one row */
+/* ---- phones: folder, type, order, 重新整理 and 更多 in one row */
 
 @media (max-width: 699px) {
   .library > .toolbar { flex-wrap: nowrap; }
@@ -64,18 +64,18 @@
   .library-folder, .library-kind { display: inline-flex; }
   .library-folder { flex: 1 1 0; justify-content: flex-start; min-width: 0; }
   .library-kind { flex: 0 1 auto; min-width: 0; }
-  .library-sort, .library-more { width: var(--ctl); padding: 0; }
+  .library-sort, .library-refresh, .library-more { width: var(--ctl); padding: 0; }
   /* Only the icon is seen; the text stays the name of the button. */
-  :is(.library-sort, .library-more) .btn-label { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); }
+  :is(.library-sort, .library-refresh, .library-more) .btn-label { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); }
 
   .job, .banner, .conditions { margin: 10px 10px 0; }
   .job { flex-wrap: wrap; gap: 0 10px; }
   .job .progress { order: 1; width: 100%; margin-bottom: 8px; }
   .job-detail { display: none; }
   .job .btn { margin-left: auto; }
-  .banner { flex-wrap: wrap; gap: 4px 8px; padding-left: 12px; }
+  .banner { position: relative; flex-wrap: wrap; gap: 4px 8px; padding: 3px 48px 3px 12px; }
   .banner > span { flex-basis: 130px; }
-  .banner .btn-icon { margin-left: auto; }
+  .banner .btn-icon { position: absolute; top: 3px; right: 4px; }
   .banner > .icon { display: none; }
   .conditions .btn { --ctl: 36px; }
 }
