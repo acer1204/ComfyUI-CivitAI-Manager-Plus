@@ -1,4 +1,4 @@
-"""Example images: every picture and video of a version, saved for offline use together with the model's texts.
+"""Example images: the pictures and videos of a version, saved for offline use together with the model's texts.
 
 <dir>/<model id>/info.json                          texts of all versions; per saved version the list of its images
 <dir>/<model id>/desc/<name>.<ext>                  pictures inside the descriptions
@@ -42,7 +42,7 @@ RETRY_WAIT = 2         # seconds, times the number of the try
 DISK_WAIT = 30         # seconds between two looks at a full drive
 NOTIFY_WAIT = 0.5
 SOURCES = ("repair", "download", "user")  # who asked; a later one replaces an earlier one of an unfinished job
-LIST_LIMIT = 20        # /models never lists more; a list of this length was cut off
+LIST_LIMIT = 20        # /models never lists more, and neither does the page of the model
 MAX_PAGES = 2          # of IMAGES_PER_PAGE each
 BLURRED = 4            # the lowest level of an image that is blurred
 
@@ -60,6 +60,7 @@ class _Job:
     complete: dict | None = None            # the state and error of a version of which no image is missing
     images: list | None = None              # None until the list is known
     copies: dict = field(default_factory=dict)  # image_key → a file of an older manager, for what CivitAI has no more
+    unlisted: set = field(default_factory=set)  # image_key of what the older manager has and the page does not show
     guessed: dict = field(default_factory=dict)  # image_key → (level, prompt fits) of a copy that may show another one
     todo: deque = field(default_factory=deque)
     tasks: set = field(default_factory=set)
@@ -198,7 +199,7 @@ class Examples:
             return
         row = self._rows.get(version_id)
         images = None
-        if row and row["state"] in ("done", "none"):
+        if row and row["state"] in ("done", "none") and not self._wants_more(row):
             images = await in_thread(self._complete_set, model_id, version_id)
         complete = None if images is None else {"state": row["state"], "error": row["error"]}
         if complete and not refresh and not any(map(_lacks_prompt, images)):
@@ -255,7 +256,7 @@ class Examples:
             return
         self._put(job)
         self._rows.setdefault(job.version_id, {"model_id": job.model_id, "version_id": job.version_id,
-                                               "expected": 0, "saved": 0, "removed": 0, "failed": 0})
+                                               "expected": 0, "saved": 0, "removed": 0, "failed": 0, "more": 0})
         self._set(job.version_id, state="waiting", error=None, source=job.source, added_at=job.added_at)
 
     def _put(self, job):
@@ -351,7 +352,8 @@ class Examples:
             model = await self._client.model(job.model_id, fresh=job.refresh)
             if not job.refresh and all(version["id"] != job.version_id for version in model["modelVersions"]):
                 model = await self._client.model(job.model_id, fresh=True)  # newer than the answer in the cache
-            listing = await list_images(self._client, model, job.version_id, job.refresh, known)
+            listing = await list_images(
+                self._client, model, job.version_id, self._settings.get("all_examples"), job.refresh, known)
         except LmpError as error:
             if error.code == "rate_limited":
                 return self._hold(error)
@@ -388,6 +390,8 @@ class Examples:
 
         images = await self._change_info(job.model_id, merge)
         todo = await in_thread(_missing_files, self._folder(job.model_id, job.version_id), images, job.copies)
+        if listing and not listing.error or job.note:  # from here on no other task runs before the end
+            self._rows[job.version_id]["more"] = int(bool(listing and listing.more))
         job.images, job.todo = images, deque(todo)
         if job.complete and any(not image["file"] for image in todo):  # the author has added some
             job.complete = None
@@ -397,6 +401,8 @@ class Examples:
     async def _fetch(self, job, image):
         for attempt in range(1, TRIES + 1):
             error = None
+            if attempt == TRIES and image_key(image) in job.unlisted:
+                image["online"] = False  # nobody has said that CivitAI still has it: take the copy
             try:
                 await self._save_files(job, image)
                 break
@@ -459,7 +465,7 @@ class Examples:
                     return file
                 image.clear()
                 image.update(before)
-            job.copies.pop(key, None)
+                del job.copies[key]
             raise
 
     async def _download(self, url, folder, name, max_bytes):
@@ -580,16 +586,24 @@ class Examples:
         return images if all(image["file"] or not image["online"] for image in images) else None
 
     async def incomplete(self, versions):
-        """Which of these finished versions lack files that were there: {version_id: model_id} → version ids."""
+        """Which of these finished versions lack files that were there, or images that the settings ask for now.
+
+        {version_id: model_id} → version ids.
+        """
         def look():
             if not os.path.isdir(os.path.dirname(self.dir())):  # the drive is away, and the images with it
                 return set()
             # To open thousands of files can take half a minute, to count them does not.
             return {version_id for version_id, model_id in versions.items()
-                    if len(_media_files(self._folder(model_id, version_id))) < self._rows[version_id]["saved"]
+                    if self._wants_more(self._rows[version_id])
+                    or len(_media_files(self._folder(model_id, version_id))) < self._rows[version_id]["saved"]
                     and self._complete_set(model_id, version_id) is None}
 
         return await in_thread(look) if versions else set()
+
+    def _wants_more(self, row):
+        """Was only the page of the model asked, and the owner wants everything of the author by now?"""
+        return bool(row["more"]) and self._settings.get("all_examples")
 
     async def save_info(self, raw_model, saved_by):
         """Write or merge the texts of all versions. saved_by: "download", "user", or None to keep what is there."""
@@ -663,7 +677,7 @@ class Examples:
     async def online_images(self, model_id, version_id):
         """The same list as a job would make, without saving anything. The client keeps the answers for 5 minutes."""
         model = await self._client.model(model_id)
-        return (await list_images(self._client, model, version_id)).images
+        return (await list_images(self._client, model, version_id, self._settings.get("all_examples"))).images
 
     # ------------------------------------------------------------ storage
 
@@ -749,16 +763,18 @@ class Examples:
 @dataclass
 class Listing:
     images: list
+    more: bool = False               # the author may have posted more than the page shows, and nobody has asked
     limited: bool = False            # the author posted even more than MAX_PAGES
     unsure: bool = False             # there may be more, but without a user name nobody can ask for them
-    error: LmpError | None = None    # the part after the first LIST_LIMIT images could not be asked for
+    error: LmpError | None = None    # what comes after a full page, or the prompts of it, could not be asked for
 
 
-async def list_images(client, model, version_id, fresh=False, known=()):
-    """All example images of a version as ImageJSON, in the author's order.
+async def list_images(client, model, version_id, everything, fresh=False, known=()):
+    """The example images of a version as ImageJSON, in the author's order.
 
-    What /models lists is complete unless it lists exactly 20; then everything else that the author posted for the
-    version belongs to it. Prompts: the first 10 come with the version, the others from the image endpoint.
+    What /models lists is what the page of the model shows. It is all that the author posted for the version unless it
+    lists exactly 20; then everything adds the rest. Prompts: the first 10 come with the version, the others from the
+    image endpoint.
     known: saved images of an earlier run, whose prompts need no second question.
     """
     raw = next((version for version in model["modelVersions"] if version["id"] == version_id), None)
@@ -781,8 +797,10 @@ async def list_images(client, model, version_id, fresh=False, known=()):
 
     listing = Listing(list(images.values()))
     creator = (model.get("creator") or {}).get("username")
-    cut_off = len(listed) >= LIST_LIMIT and usable_username(creator)
-    listing.unsure = len(listed) >= LIST_LIMIT and not cut_off
+    full = len(listed) >= LIST_LIMIT
+    listing.more = full and not everything
+    cut_off = full and everything and usable_username(creator)
+    listing.unsure = full and everything and not cut_off
     without = [image for image in listing.images if _lacks_prompt(image)]
     try:
         if cut_off or (without and usable_username(creator)):
@@ -793,7 +811,7 @@ async def list_images(client, model, version_id, fresh=False, known=()):
                 meta = image_json(answer)["meta"] if answer else None
                 image.update(meta=meta, has_meta=meta is not None)
     except LmpError as error:
-        if cut_off or error.code == "rate_limited":
+        if full and usable_username(creator) or error.code == "rate_limited":
             listing.error = error
         else:
             log.info("no prompts for some example images of version %s: %s", version_id, error.code)
@@ -904,18 +922,23 @@ def _merge_images(info, job, listing, older=None):
                 image = {**image, "meta": before["meta"], "has_meta": image["has_meta"] or before["has_meta"]}
             images.append({**image, "file": None, "thumb": None})
         # An incomplete list says nothing about the images that are not in it.
-        complete = not listing.error and not listing.limited and not listing.unsure
-        images += [{**image, "online": image["online"] and not complete} for image in old.values()]
+        complete = not (listing.error or listing.more or listing.limited or listing.unsure)
+        images += [{**image, "online": image["online"] and not complete} for image in old.values()
+                   if image["saved"] or not image["online"] or not listing.more]  # else it would be fetched
         entry["images"] = images
     if older:
         listed = set(map(image_key, entry["images"]))
         level = max((image["nsfw_level"] for image in entry["images"] if not image.get("own")), default=0)
-        added = [{**image, "online": False, "file": None, "thumb": None} for image in older.images + older.own
+        # What is only missing on the page may still be on CivitAI: the original is better than the copy.
+        online = bool(listing and listing.more)
+        added = [{**image, "online": online and image["online"], "file": None, "thumb": None}
+                 for image in older.images + older.own
                  if image_key(image) in older.files and image_key(image) not in listed]
         for image in added:
             if image.get("own") and level >= BLURRED:  # of an adult model, and the user has given it no level
                 image["nsfw_level"] = image["nsfw_level"] or level
         entry["images"] = entry["images"] + added
+        job.unlisted = {image_key(image) for image in added if image["online"]}
     return entry["images"]
 
 
@@ -1059,7 +1082,8 @@ async def _cancel(tasks):
 
 # ---------------------------------------------------------------- table example_jobs
 
-_COLUMNS = ("model_id", "version_id", "state", "expected", "saved", "removed", "failed", "error", "source", "added_at")
+_COLUMNS = ("model_id", "version_id", "state", "expected", "saved", "removed", "failed", "error", "source", "added_at",
+            "more")
 
 
 def _load_rows(conn):

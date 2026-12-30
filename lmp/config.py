@@ -21,6 +21,7 @@ DEFAULTS = {
     "path_template": "{base_model}/{kind}",
     "max_concurrent": 2,
     "examples_dir": "",
+    "all_examples": False,
     "page_size": 100,
     "proxy": "",
     "import_on_check": True,

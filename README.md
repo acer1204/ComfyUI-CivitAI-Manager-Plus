@@ -22,7 +22,7 @@
 
 - **模型庫**：封面卡片牆、搜尋、收藏、標籤、備註、基礎模型篩選；改名、移動、刪除、設為封面、找重複檔案、檢查更新。左側可以切換成按資料夾、作者或類型（style、character、concept…）瀏覽。支援 LoRA、Checkpoint、Diffusion model、Text encoder、VAE、Embedding、ControlNet、放大模型、CLIP Vision、Hypernetwork。
 - **瀏覽 CivitAI**：用名稱、作者或標籤搜尋，按一下就下載，自動放進 `基礎模型/類型` 資料夾，例如 `SDXL 1.0/style`。中斷的下載會從斷點接續，完成後核對檔案內容。
-- **範例圖一起存**：下載模型時，作者的全部範例圖和生成資料也會存到本機。之後沒有網路，或模型從 CivitAI 下架，都還看得到。
+- **範例圖一起存**：下載模型時，模型頁上的範例圖（最多 20 張）和生成資料也會存到本機；想連作者的其他圖一起存，可以在設定打開。之後沒有網路，或模型從 CivitAI 下架，都還看得到。
 - **重新整理就補齊**：自己下載後放進資料夾的模型，按一下「重新整理」就會出現，並找回 CivitAI 的名稱、觸發詞、封面與範例圖。已經齊全的會跳過。
 - **接手舊的 LoRA Manager**：以前用 ComfyUI-Lora-Manager 管理的模型，按「檢查更新」就會自動補齊，連你改過的觸發詞和收藏一起帶過來。
 - **節點「LoRA Loader Plus」**：一個節點載入多個 LoRA，直接在節點上搜尋、開關、調強度、排序。
@@ -49,7 +49,7 @@
 
 - 每次處理的是目前選的模型類型。
 - CivitAI 上找不到的檔案，7 天內不會重複查詢。
-- 你刪掉的範例圖，按「重新整理」會重新抓回來。
+- 你刪掉的範例圖，按「重新整理」會重新抓回來；作者的其他圖要打開「也下載作者的其他圖」才會。
 
 ## 節點
 
@@ -97,6 +97,7 @@
 | 下載資料夾規則 | 基礎模型／類型；可改為基礎模型／作者、不分資料夾或自訂。類型是 CivitAI 的分類標籤，沒有的話就省略這一層 |
 | 同時下載數 | 2 |
 | 範例圖資料夾 | `models/lmp_examples` |
+| 也下載作者的其他圖 | 關；只下載模型頁上的範例圖，最多 20 張。打開後，作者替同一個版本發的其他圖也會下載，已經有的模型按「重新整理」就會補上。關掉時，已經存好的圖不會刪除 |
 | 檢查更新時一起補齊 | 開；只處理舊的 LoRA Manager 管理過的模型 |
 | 每頁數量 | 100 |
 | Proxy | 空白 |
@@ -170,7 +171,7 @@ Manage LoRAs and other models inside ComfyUI: see covers, find files, download f
 
 - **Library**: a wall of cover cards with search, favorites, tags, notes and base model filters; rename, move, delete, choose a cover, find duplicate files, check for updates. The column on the left shows folders, authors or types (style, character, concept…). Works for LoRA, checkpoint, diffusion model, text encoder, VAE, embedding, ControlNet, upscale model, CLIP vision and hypernetwork files.
 - **CivitAI browser**: search by name, author or tag and download with one click into `base model/type` folders such as `SDXL 1.0/style`. Interrupted downloads continue where they stopped, and the finished file is checked.
-- **Example images included**: a download also saves all example images of the author with their generation data. They stay available offline and after a model was removed from CivitAI.
+- **Example images included**: a download also saves the example images on the page of the model (up to 20) with their generation data. A setting adds the other images of the author. They stay available offline and after a model was removed from CivitAI.
 - **Refresh completes everything**: put a model file into the folder yourself and press “Refresh”. It shows up and gets its CivitAI name, trigger words, cover and example images. Complete models are skipped.
 - **Takes over from the older LoRA Manager**: models that you managed with ComfyUI-Lora-Manager are completed when you check for updates, including your own trigger words and favorites.
 - **Node “LoRA Loader Plus”**: one node for any number of LoRAs. Search, switch, sort and set strengths on the node itself.
@@ -197,7 +198,7 @@ After you have put models into the folder yourself, press “Refresh” at the t
 
 - Each time this covers the model type you are looking at.
 - Files that CivitAI does not know are not asked about again for 7 days.
-- Example images that you have deleted are fetched again when you press “Refresh”.
+- Example images that you have deleted are fetched again when you press “Refresh”; the author's other images only while “Also download the author's other images” is on.
 
 ## Node
 
@@ -245,6 +246,7 @@ Press “Settings” at the top right of the manager page:
 | Download folder rule | Base model / type; can be Base model / author, No sub-folders or Custom. The type is the category tag of CivitAI; without one this level is left out |
 | Downloads at a time | 2 |
 | Example image folder | `models/lmp_examples` |
+| Also download the author's other images | Off; only the images on the page of the model are downloaded, up to 20. “On” adds the other images that the author posted for the same version; for models that you already have, press “Refresh”. Images that are saved already stay when you turn it off |
 | Complete while checking for updates | On; only for models that the older LoRA Manager has managed |
 | Models per page | 100 |
 | Proxy | empty |

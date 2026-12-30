@@ -27,7 +27,8 @@ CREATE TABLE IF NOT EXISTS activity(
 CREATE TABLE IF NOT EXISTS example_jobs(
     model_id INTEGER NOT NULL, version_id INTEGER PRIMARY KEY, state TEXT NOT NULL,
     expected INTEGER NOT NULL DEFAULT 0, saved INTEGER NOT NULL DEFAULT 0, removed INTEGER NOT NULL DEFAULT 0,
-    failed INTEGER NOT NULL DEFAULT 0, error TEXT, source TEXT NOT NULL, added_at REAL NOT NULL);
+    failed INTEGER NOT NULL DEFAULT 0, error TEXT, source TEXT NOT NULL, added_at REAL NOT NULL,
+    more INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE IF NOT EXISTS sessions(token_hash TEXT PRIMARY KEY, expires REAL NOT NULL);
 CREATE TABLE IF NOT EXISTS kv(key TEXT PRIMARY KEY, value TEXT NOT NULL);
 """
@@ -87,6 +88,8 @@ class Database:
             if conn.execute("PRAGMA quick_check(1)").fetchone()[0] != "ok":
                 raise sqlite3.DatabaseError("quick_check failed")
             conn.executescript(SCHEMA)
+            if "more" not in {column[1] for column in conn.execute("PRAGMA table_info(example_jobs)")}:
+                conn.execute("ALTER TABLE example_jobs ADD COLUMN more INTEGER NOT NULL DEFAULT 0")  # since 0.2.1
         except BaseException:
             conn.close()
             raise

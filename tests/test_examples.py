@@ -5,6 +5,7 @@ import json
 import os
 import re
 import tempfile
+import time
 import unittest
 from unittest import mock
 
@@ -16,6 +17,7 @@ from lmp.civitai import CivitaiClient
 from lmp.config import Settings
 from lmp.db import Database
 from lmp.examples import Examples, GB
+from lmp.older import Saved
 from lmp.thumbs import Thumbs
 from lmp.util import LmpError, sniff_media
 
@@ -102,6 +104,9 @@ class Case(unittest.IsolatedAsyncioTestCase):
         folder = os.path.join(self.examples.dir(), str(MODEL), *map(str, parts or (VERSION,)))
         return sorted(name for name in os.listdir(folder) if os.path.isfile(os.path.join(folder, name)))
 
+    def want_all(self, on=True):
+        self.settings.update({"all_examples": on})
+
     async def images(self, version_id=VERSION):
         return await self.examples.load_images(MODEL, version_id)
 
@@ -133,7 +138,145 @@ class List(Case):
         self.assertTrue(all(image["meta"]["prompt"] for image in images))
         self.assertEqual(self.mock.count(r"^/api/v1/images"), 1)
 
-    async def test_full_list_brings_everything_of_the_author(self):
+    async def test_a_full_list_is_what_the_page_shows(self):
+        added = self.add_version(20)
+        self.mock.add_images(VERSION, 54, listed=False)
+        self.assertEqual(len(await self.examples.online_images(MODEL, VERSION)), 20)
+        self.check(await self.fetch(), "done", expected=20, saved=20)
+        images = await self.images()
+        self.assertEqual([image["image_id"] for image in images], [image.id for image in added])
+        self.assertTrue(all(image["meta"]["prompt"] for image in images))
+        self.assertEqual(len(self.files()), 20)
+
+    async def test_the_setting_brings_the_rest_with_the_next_repair(self):
+        self.add_version(20)
+        self.mock.add_images(VERSION, 5, listed=False)
+        self.check(await self.fetch(), "done", expected=20, saved=20)
+        self.assertEqual(await self.examples.incomplete({VERSION: MODEL}), set())
+        self.want_all()
+        await self.shut()
+        await self.boot()  # the program remembers it
+        self.assertEqual(await self.examples.incomplete({VERSION: MODEL}), {VERSION})
+        self.mock.fail(r"^/api/v1/images", 500, times=3)
+        self.check(await self.fetch(source="repair"), "partial", expected=20, saved=20, code="civitai_down")
+        self.check(await self.fetch(source="repair"), "done", expected=25, saved=25)
+        self.assertEqual(await self.examples.incomplete({VERSION: MODEL}), set())
+        asked = len(self.mock.requests)
+        await self.fetch(source="repair")
+        self.assertEqual(len(self.mock.requests), asked)
+
+    async def test_a_stopped_repair_still_brings_the_rest_later(self):
+        self.add_version(20)
+        self.mock.add_images(VERSION, 5, listed=False)
+        await self.fetch()
+        self.want_all()
+        look, looking = module._missing_files, asyncio.Event()
+        loop = asyncio.get_running_loop()
+
+        def slow(*args):
+            loop.call_soon_threadsafe(looking.set)
+            time.sleep(0.1)
+            return look(*args)
+
+        for refresh in (False, True):
+            looking.clear()
+            with mock.patch.object(module, "_missing_files", slow):
+                await self.examples.enqueue(MODEL, VERSION, "repair", refresh)
+                await looking.wait()
+                await self.examples.cancel(VERSION)
+            self.assertEqual((self.examples.state(VERSION)["state"], self.examples._rows[VERSION]["more"]), ("paused", 1))
+        self.check(await self.fetch(source="repair"), "done", expected=25, saved=25)
+
+    async def test_a_full_page_without_its_prompts_is_not_finished(self):
+        self.add_version(20)
+        self.mock.fail(r"^/api/v1/images", 500, times=3)
+        self.check(await self.fetch(), "partial", expected=20, saved=20, code="civitai_down")
+        self.check(await self.fetch(source="repair"), "done", expected=20, saved=20)
+        self.assertTrue(all(image["meta"] for image in await self.images()))
+
+    async def test_pictures_of_the_older_manager_that_the_page_does_not_show(self):
+        self.add_version(20)
+        others = self.mock.add_images(VERSION, 3, listed=False)
+        listed = {item["id"]: item for item in (await self.client.images(VERSION, "artist"))["items"]}
+        images = [module.image_json(listed[image.id]) for image in others]
+        images.append({**images[0], "image_id": 77, "uuid": None, "url": "https://elsewhere.example/77.png", "online": False})
+        own = {**images[0], "image_id": None, "uuid": "own-1", "url": "", "online": False, "own": True}
+        files = {}
+        for number, image in enumerate([*images, own]):
+            files[module.image_key(image)] = path = os.path.join(self._tmp.name, f"copy{number}.png")
+            with open(path, "wb") as f:
+                f.write(picture(9000 + number))
+
+        async def older(version_id):
+            return Saved(None, [dict(image) for image in images], dict(files), [dict(own)], {})
+
+        self.examples.older = older
+        self.mock.fail(re.escape(images[1]["uuid"]), 500, times=None)  # taken down, but the answer is no 404
+        self.check(await self.fetch(), "done", expected=25, saved=25)
+        shown = {image["image_id"] or image["uuid"]: image for image in await self.images()}
+        self.assertEqual([shown[key]["online"] for key in (others[0].id, others[1].id, others[2].id, 77, "own-1")],
+                         [True, False, True, False, False])
+        for key, number in ((others[0].id, None), (others[1].id, 1), (77, 3)):
+            with open(self.examples.media_path(MODEL, VERSION, f"{key}.png"), "rb") as f:
+                self.assertEqual(f.read(), picture(key if number is None else 9000 + number))
+        for _ in range(2):
+            self.check(await self.fetch(refresh=True), "done", expected=25, saved=25)
+        self.assertEqual(await self.examples.incomplete({VERSION: MODEL}), set())
+
+    async def test_nobody_is_asked_twice_for_more_when_there_is_none(self):
+        self.add_version(20)
+        self.add_version(12, version_id=1002)
+        self.add_version(20, version_id=1003)
+        for version_id in (VERSION, 1002, 1003):
+            await self.fetch(version_id)
+        self.want_all()
+        versions = {VERSION: MODEL, 1002: MODEL, 1003: MODEL}
+        self.assertEqual(await self.examples.incomplete(versions), {VERSION, 1003})  # 12 images are all of them
+        self.check(await self.fetch(source="repair"), "done", expected=20, saved=20)
+        self.mock.remove_model(MODEL)
+        self.client._cache.clear()
+        self.check(await self.fetch(1003, source="repair"), "done", expected=20, saved=20, code="gone")
+        self.assertEqual(await self.examples.incomplete(versions), set())
+
+    async def test_without_the_setting_saved_images_stay_and_no_others_come(self):
+        self.want_all()
+        self.add_version(20)
+        others = self.mock.add_images(VERSION, 6, listed=False)
+        self.check(await self.fetch(), "done", expected=26, saved=26)
+        self.want_all(False)
+        self.check(await self.fetch(refresh=True), "done", expected=26, saved=26)
+        self.assertTrue(all(image["online"] and image["saved"] for image in await self.images()))
+        for image in others[:4]:
+            os.unlink(self.examples.media_path(MODEL, VERSION, f"{image.id}.png"))
+        self.assertEqual(await self.examples.incomplete({VERSION: MODEL}), {VERSION})
+        self.check(await self.fetch(source="repair"), "done", expected=22, saved=22)
+        self.assertEqual([image["image_id"] for image in await self.images()][20:], [image.id for image in others[4:]])
+        self.assertEqual(await self.examples.incomplete({VERSION: MODEL}), set())
+        await self.examples.delete_version(MODEL, VERSION, permanent=True)
+        self.check(await self.fetch(), "done", expected=20, saved=20)
+
+    async def test_an_unfinished_job_from_before_the_setting_ends_with_the_page(self):
+        self.want_all()
+        self.add_version(20)
+        self.mock.add_images(VERSION, 30, listed=False)
+        self.free = 0  # the list is not even made
+        await self.examples.enqueue(MODEL, VERSION)
+        self.want_all(False)
+        self.free = 100 * GB
+        self.check(await self.wait_for(), "done", expected=20, saved=20)
+
+    async def test_a_database_from_before_the_setting(self):
+        self.add_version(20)
+        self.check(await self.fetch(), "done", expected=20, saved=20)
+        await self.db.run(lambda conn: conn.execute("ALTER TABLE example_jobs DROP COLUMN more"))
+        await self.shut()
+        await self.boot()
+        self.check(self.examples.state(VERSION), "done", expected=20, saved=20)
+        self.want_all()  # that version of the program had fetched everything
+        self.assertEqual(await self.examples.incomplete({VERSION: MODEL}), set())
+
+    async def test_the_setting_brings_everything_of_the_author(self):
+        self.want_all()
         # Later posts have higher post ids; the endpoint answers newest first.
         posts = [self.add_version(9, post_id=50), *(self.mock.add_images(VERSION, 25, post_id=p) for p in (70, 90, 80))]
         strangers = self.mock.add_images(VERSION, 3, username="somebody")
@@ -154,7 +297,7 @@ class List(Case):
     async def test_a_short_list_asks_for_one_page_only(self):
         self.add_version(12)
         self.mock.add_images(VERSION, 250, listed=False, post_id=1)
-        listing = await module.list_images(self.client, await self.client.model(MODEL), VERSION)
+        listing = await module.list_images(self.client, await self.client.model(MODEL), VERSION, True)
         self.assertEqual((len(listing.images), listing.limited), (12, False))
         self.assertTrue(all(image["meta"] for image in listing.images))
         self.assertEqual(self.mock.count(r"^/api/v1/images"), 1)
@@ -162,7 +305,7 @@ class List(Case):
     async def test_more_than_400_are_cut_with_a_remark(self):
         self.add_version(450)
         model = await self.client.model(MODEL)
-        listing = await module.list_images(self.client, model, VERSION)
+        listing = await module.list_images(self.client, model, VERSION, True)
         self.assertEqual((len(listing.images), listing.limited), (400, True))
         self.assertEqual(self.mock.count(r"^/api/v1/images"), 2)
 
@@ -176,6 +319,7 @@ class List(Case):
         self.assertEqual(self.mock.count(r"^/api/v1/images\?modelVersionId="), 0)
 
     async def test_creator_name_that_the_api_refuses(self):
+        self.want_all()
         self.add_version(20, creator="art-ist")
         self.mock.add_images(VERSION, 9, listed=False)
         self.check(await self.fetch(), "done", expected=20, saved=20)
@@ -183,6 +327,7 @@ class List(Case):
         self.assertEqual(self.mock.count(r"^/api/v1/images\?modelVersionId="), 0)
 
     async def test_a_full_list_without_a_user_name_says_nothing_about_the_others(self):
+        self.want_all()
         self.add_version(25)
         self.check(await self.fetch(), "done", expected=25, saved=25)
         lost = (await self.images())[22]
@@ -192,6 +337,7 @@ class List(Case):
         self.assertTrue(all(image["online"] for image in await self.images()))
 
     async def test_a_refresh_does_not_trust_the_answers_of_a_moment_ago(self):
+        self.want_all()
         self.add_version(22)
         self.check(await self.fetch(), "done", expected=22, saved=22)
         self.mock.add_images(VERSION, 1)
@@ -234,6 +380,7 @@ class List(Case):
         self.assertEqual(sum(1 for image in await self.images() if image["meta"]), 12)
 
     async def test_a_cut_off_list_that_cannot_be_completed_is_partial(self):
+        self.want_all()
         self.add_version(30)
         self.mock.fail(r"^/api/v1/images", 500, times=3)
         self.check(await self.fetch(), "partial", expected=20, saved=20, code="civitai_down")
@@ -242,6 +389,7 @@ class List(Case):
 
     async def test_online_images_save_nothing(self):
         self.add_version(25, kind="image", nsfw_level=8)
+        self.want_all()
         images = await self.examples.online_images(MODEL, VERSION)
         self.assertEqual(len(images), 25)
         self.assertEqual({image["nsfw_level"] for image in images}, {8})
@@ -421,6 +569,7 @@ class Jobs(Case):
         self.check(await self.wait_for(states=("done",)), "done", expected=2, saved=2)
 
     async def test_a_complete_set_stays_complete_when_nobody_can_be_asked(self):
+        self.want_all()
         self.add_version(30)
         await self.fetch()
         for unreachable in ("^/api/", "^/api/v1/images"):

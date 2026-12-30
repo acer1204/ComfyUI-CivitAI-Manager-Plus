@@ -1152,6 +1152,8 @@ class EndToEnd(Case):
         self.publish(images=20)
         self.mock.add_images(1001, 3, listed=False)  # the author posted more than CivitAI lists
         page = self.page
+        self.assertEqual(await page.error("settings", {"patch": {"all_examples": "yes"}}), "bad_setting")
+        await page.post("settings", {"patch": {"all_examples": True}})
         card, = (await page.get("civitai/search", query="水彩"))["items"]
         self.assertFalse(card["installed_version"])
         added = await page.post("downloads/add", {"items": [{"model_id": card["model_id"], "version_id": card["version_id"]}]})

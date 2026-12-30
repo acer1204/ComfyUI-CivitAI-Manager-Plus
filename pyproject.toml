@@ -1,7 +1,7 @@
 [project]
 name = "civitai-manager-plus"
-description = "Manage LoRAs and other models inside ComfyUI: library, CivitAI browser, downloads with all example images, and a LoRA loader node with a searchable list."
-version = "0.2.0"
+description = "Manage LoRAs and other models inside ComfyUI: library, CivitAI browser, downloads with example images, and a LoRA loader node with a searchable list."
+version = "0.2.1"
 license = { file = "LICENSE" }
 readme = "README.md"
 requires-python = ">=3.10"

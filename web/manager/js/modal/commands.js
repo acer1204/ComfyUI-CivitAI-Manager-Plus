@@ -8,6 +8,7 @@
 
 import { pollDownloads, showError, startRepair, viewDownloads } from "../actions.js";
 import { get, post } from "../api.js";
+import { config } from "../config.js";
 import { t } from "../i18n.js";
 import { copySyntax, copyWords, modelOnCivitai, replaceLoras, saveElsewhere, whileOffline } from "../items.js";
 import { linkModel } from "../library/data.js";
@@ -109,6 +110,10 @@ function fromCard(win, entry) {
   return item && { ...item, run: () => withEdits(win, (card) => entry(card).run()) };
 }
 
+// Only the 20 images of the page were saved, and by now the owner wants those that the author has posted beside them.
+const canSaveImages = (version) =>
+  !version.saved_by || (config.settings.all_examples && version.examples?.expected === 20);
+
 export function modelMenu(win) {
   const { card, info, version, modelId } = win.model;
   const available = info && version && isAvailable(info, version);
@@ -122,7 +127,7 @@ export function modelMenu(win) {
     card && fromCard(win, copySyntax),
     "-",
     available && saveElsewhere(modelId, version.id),
-    available && !version.saved_by && saveOnly(win, version),
+    available && canSaveImages(version) && saveOnly(win, version),
     card && { label: t("repair"), icon: "images", write: true, run: () => repairModel(win), ...away },
     card && !modelId && { label: t("repair.full"), icon: "search", write: true, run: () => repairModel(win, true), ...away },
     card && { label: t(modelId ? "model.linkOther" : "link"), icon: "link", write: true, run: () => linkFile(win), ...away },
@@ -143,7 +148,7 @@ export function versionMenu(win, version) {
   return [
     available && saveElsewhere(info.id, version.id),
     installed && !version.gone && modelFiles(version).length > 1 && saveElsewhere(info.id, version.id, true),
-    available && !version.saved_by && saveOnly(win, version),
+    available && canSaveImages(version) && saveOnly(win, version),
     modelOnCivitai(info.id, version.id),
     "-",
     !installed && version.examples?.saved > 0 && {
