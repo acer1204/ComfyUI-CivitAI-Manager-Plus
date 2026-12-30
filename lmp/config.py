@@ -18,14 +18,13 @@ CATEGORIES = {
 DEFAULTS = {
     "civitai_api_key": "",
     "nsfw_mode": "hide",
-    "language": "zh-TW",
     "path_template": "{base_model}/{author}",
     "max_concurrent": 2,
     "examples_dir": "",
     "page_size": 100,
     "proxy": "",
 }
-CHOICES = {"nsfw_mode": ("hide", "blur", "show"), "language": ("zh-TW", "en"), "page_size": (20, 50, 100)}
+CHOICES = {"nsfw_mode": ("hide", "blur", "show"), "page_size": (20, 50, 100)}
 TEMPLATE_TOKENS = ("base_model", "author", "model_name", "version_name", "type", "first_tag")
 KEY_ENV = ("CIVITAI_API_TOKEN", "CIVITAI_API_KEY", "CIVITAI_TOKEN")
 

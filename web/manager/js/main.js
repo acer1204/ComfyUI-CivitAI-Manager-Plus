@@ -11,7 +11,7 @@
 import { downloads, loadParts, openSettings, pollDownloads, stopPolling } from "./actions.js";
 import { config, localAddress, reloadConfig } from "./config.js";
 import { h, icon, setAria } from "./dom.js";
-import { getLang, num, setLang, t } from "./i18n.js";
+import { getLang, num, pickLang, setLang, t } from "./i18n.js";
 import "./i18n/common.js";
 import { on, ui } from "./store.js";
 import { button } from "./ui/button.js";
@@ -65,6 +65,7 @@ function createShell() {
   tabs.downloads.link.append(badge);
 
   const theme = button("", { kind: "quiet", iconOnly: true, icon: "moon", onClick: switchTheme });
+  const lang = button(t("lang.short"), { kind: "quiet", class: "lang", title: t("lang.switch"), aria: { label: t("lang.switch") }, onClick: switchLang });
   const readonly = h("div", { class: "notice", hidden: true }, icon("lock"),
     h("strong", {}, t("readonly.short")),
     h("span", { class: "notice-more" }),
@@ -76,7 +77,7 @@ function createShell() {
       h("a", { class: "brand-link", href: "#library", title: "LoRA Manager Plus" }, brand()),
       h("nav", { class: "tabs", aria: { label: t("tabs") } }, Object.values(tabs).map((tab) => tab.link)),
       search.el,
-      h("div", { class: "topbar-tools" }, theme,
+      h("div", { class: "topbar-tools" }, lang, theme,
         button(t("settings"), { kind: "quiet", iconOnly: true, icon: "settings", onClick: () => openSettings() }))),
     readonly, offline,
     h("main", { class: "views" }, Object.values(tabs).map((tab) => tab.root), problem));
@@ -105,6 +106,12 @@ function switchTheme() {
   root.dataset.theme = root.dataset.theme === "dark" ? "light" : "dark";
   ui.set("theme", root.dataset.theme);
   paintTheme();
+}
+
+/** Each browser remembers its own, also one that may only look. The address says where to go on. */
+function switchLang() {
+  ui.set("lang", getLang() === "en" ? "zh-TW" : "en");
+  location.reload();
 }
 
 function showReadonly() {
@@ -238,12 +245,6 @@ async function start() {
     return;
   }
   if (config.access === "login") return;
-  if (config.settings.language !== getLang()) {
-    ui.set("lang", config.settings.language);
-    setLang(config.settings.language);
-    draw();
-    showReadonly();
-  }
   ready = true;
   pollDownloads();
   await route();
@@ -293,6 +294,6 @@ document.addEventListener("keydown", (event) => {
 
 // The module of the first tab loads while the server answers; route() reports it when that fails.
 VIEWS[readAddress().name].load().catch(() => {});
-setLang(ui.get("lang", "zh-TW"));
+setLang(pickLang(ui.get("lang"), navigator.languages));
 draw();
 start();

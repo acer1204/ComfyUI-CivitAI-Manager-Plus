@@ -7,7 +7,6 @@ import { h } from "./dom.js";
 import { continueWithKey } from "./downloads/state.js";
 import { bytes, num, t } from "./i18n.js";
 import "./i18n/settings.js";
-import { ui } from "./store.js";
 import { button } from "./ui/button.js";
 import { segmented } from "./ui/chips.js";
 import { confirmDialog, openDialog } from "./ui/dialog.js";
@@ -35,8 +34,7 @@ export function openSettings(part) {
           folderRow(), parallelRow(),
           textRow("examples_dir", { hint: t("settings.examples_dir.hint"), placeholder: config.examples_dir }),
           choiceRow("page_size", [20, 50, 100].map((size) => ({ value: size, label: String(size) }))),
-          textRow("proxy", { placeholder: "http://127.0.0.1:7890" }),
-          languageRow())),
+          textRow("proxy", { placeholder: "http://127.0.0.1:7890" }))),
       h("p", { class: "settings-foot" }, `LoRA Manager Plus ${config.version}`,
         h("button", { class: "link", type: "button", on: { click: showKeys } }, t("keys"))),
     ],
@@ -288,19 +286,5 @@ function choiceRow(key, options) {
   const note = createNote();
   return row(t(`settings.${key}`), null, segmented({
     label: t(`settings.${key}`), value: config.settings[key], options, onChange: (value) => save({ [key]: value }, note),
-  }), note);
-}
-
-function languageRow() {
-  const note = createNote();
-  return row(t("settings.language"), null, segmented({
-    label: t("settings.language"),
-    value: config.settings.language,
-    options: [{ value: "zh-TW", label: "繁體中文" }, { value: "en", label: "English" }],
-    async onChange(language) {
-      if (!(await save({ language }, note))) return;
-      ui.set("lang", language);
-      location.reload();
-    },
   }), note);
 }

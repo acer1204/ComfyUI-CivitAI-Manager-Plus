@@ -9,5 +9,4 @@
   };
   const root = document.documentElement;
   root.dataset.theme = read("theme") === "light" ? "light" : "dark";
-  root.lang = read("lang") === "en" ? "en" : "zh-Hant-TW";
 })();

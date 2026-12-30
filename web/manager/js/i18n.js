@@ -4,6 +4,7 @@
 //                                           (tests/test_web_static.py reads it and compares both languages)
 // t(key, params)      "{name}" is replaced by params.name; "{n|model|models}" picks by params.n (1 or not)
 // hasText(key), setLang(lang), getLang()
+// pickLang(saved, wanted)   the language of the page: the one chosen here, else that of the browser (navigator.languages)
 // sentences(...parts)   one text of several full sentences; false and empty ones are left out
 // shorten(name)   the name of a model for a message of one line
 // bytes(n) 218 MB · num(n) 12,345 · num(n, true) 1.2萬 · date(value) · ago(value) · eta(seconds)
@@ -23,6 +24,8 @@ export function setLang(next) {
 }
 
 export const getLang = () => lang;
+
+export const pickLang = (saved, wanted) => saved ?? (wanted.some((name) => /^zh\b/i.test(name)) ? "zh-TW" : "en");
 
 export const shorten = (name) => (name.length > NAME_LENGTH ? `${name.slice(0, NAME_LENGTH - 1).trimEnd()}…` : name);
 

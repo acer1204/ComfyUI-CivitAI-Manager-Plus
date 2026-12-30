@@ -24,6 +24,8 @@ Windows 不需要另外安裝套件。Linux 與 macOS 請在 ComfyUI 的 Python 
 
 按 ComfyUI 上方工具列的「LoRA 管理」，管理頁會開在新分頁；已經開著時會直接切過去。網址是 `http://127.0.0.1:8188/loras-plus`（埠號依你的 ComfyUI 設定）。
 
+右上角的「EN／中文」可以切換語言，每台裝置各自記住。第一次打開時依瀏覽器的語言決定；節點的文字則跟著 ComfyUI 的語言設定。
+
 第一次使用時，模型庫上方會出現「補齊資料與範例圖」，按一下就會處理這個類型裡還沒有資料的模型；數量多時會先告訴你大約要下載多少。進度在「下載」分頁。
 
 ## 節點
@@ -74,7 +76,6 @@ Windows 不需要另外安裝套件。Linux 與 macOS 請在 ComfyUI 的 Python 
 | 範例圖資料夾 | `models/lmp_examples` |
 | 每頁數量 | 100 |
 | Proxy | 空白 |
-| 語言 | 繁體中文；可改為 English |
 
 ## 資料存放位置
 
@@ -127,6 +128,8 @@ Windows needs no extra packages. On Linux and macOS run `pip install -r requirem
 
 Press “LoRA Manager” in the top bar of ComfyUI. The page opens in a new tab, or comes to the front when it is already open. Its address is `http://127.0.0.1:8188/loras-plus` (with the port of your ComfyUI).
 
+The button “中文 / EN” at the top right switches the language; each device remembers its own. On the first visit the language of the browser is used. The node follows the language setting of ComfyUI.
+
 On first use the library offers to complete data and example images. One click handles all models of this type that have no data yet; when there are many, it tells you first how much there is to download. The progress is on the “Downloads” tab.
 
 ## Node
@@ -177,7 +180,6 @@ Press “Settings” at the top right of the manager page:
 | Example image folder | `models/lmp_examples` |
 | Models per page | 100 |
 | Proxy | empty |
-| Language | Traditional Chinese; English is available |
 
 ## Where data is stored
 

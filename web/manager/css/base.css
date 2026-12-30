@@ -87,6 +87,7 @@ img, video { display: block; }
 .tab[aria-current] { color: var(--text); border-bottom-color: var(--accent-line); }
 .tab:focus-visible { outline-offset: -3px; }
 .topbar-tools { display: flex; gap: 6px; }
+.topbar-tools .lang { min-width: var(--ctl); padding: 0 6px; font-weight: 600; }
 
 .count {
   min-width: 18px;
@@ -236,6 +237,11 @@ img, video { display: block; }
   .side { display: none; }
   .toolbar { padding: 10px 10px 0; }
   .scroll { padding: 10px 10px 20px; scrollbar-gutter: auto; }
+}
+
+/* The tools stay beside the mark on the narrowest phones. */
+@media (max-width: 359px) {
+  .brand-link .brand-name { display: none; }
 }
 
 @media (prefers-reduced-motion: reduce) {

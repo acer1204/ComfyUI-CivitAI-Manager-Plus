@@ -54,7 +54,6 @@ register({
     "settings.examples_dir.hint": "請先在檔案總管搬好資料夾，再改這裡。資料夾裡如果已經有別的檔案，圖片會放進其中的 lmp_examples 子資料夾。",
     "settings.page_size": "每頁數量",
     "settings.proxy": "Proxy",
-    "settings.language": "語言",
     "settings.password.remove": "移除密碼",
     "settings.password.removeText": "移除後，其他裝置只能瀏覽，只有這台電腦能使用全部功能。",
     "settings.password.removed": "密碼已移除"
@@ -112,7 +111,6 @@ register({
     "settings.examples_dir.hint": "Move the folder in the file explorer first, then change it here. If it already contains other files, the images go into a subfolder lmp_examples of it.",
     "settings.page_size": "Models per page",
     "settings.proxy": "Proxy",
-    "settings.language": "Language",
     "settings.password.remove": "Remove password",
     "settings.password.removeText": "Without a password other devices can only browse. Only this computer can do everything.",
     "settings.password.removed": "Password removed"

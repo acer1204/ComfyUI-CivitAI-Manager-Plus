@@ -30,9 +30,17 @@ const { createModel } = await import("../../web/manager/js/modal/model.js");
 const { followTask } = await import("../../web/manager/js/library/tasks.js");
 const { placeNames } = await import("../../web/manager/js/library/files.js");
 const { config } = await import("../../web/manager/js/config.js");
+const { pickLang } = await import("../../web/manager/js/i18n.js");
 
 const silent = { onSaved() {}, onState() {} };
 const LATER = 1e6;
+
+test("the page speaks the language that was chosen here, else that of the browser", () => {
+  assert.equal(pickLang("en", ["zh-TW"]), "en");
+  assert.equal(pickLang("zh-TW", ["en-US"]), "zh-TW");
+  for (const wanted of [["zh-TW", "en"], ["en-US", "zh-Hant-TW"], ["zh"]]) assert.equal(pickLang(null, wanted), "zh-TW");
+  for (const wanted of [["en-US"], ["ja", "en"], []]) assert.equal(pickLang(null, wanted), "en");
+});
 
 test("text that was refused goes along with a file that moves", async () => {
   const edits = createEdits("old", silent);
