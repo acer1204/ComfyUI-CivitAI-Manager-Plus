@@ -97,7 +97,7 @@ Windows 不需要另外安裝套件。Linux 與 macOS 請在 ComfyUI 的 Python 
 
 ## 授權
 
-[AGPL-3.0](LICENSE)
+[MIT](LICENSE)
 
 ---
 
@@ -200,4 +200,4 @@ The password protects the manager page only. **ComfyUI itself has no login**: do
 
 ## Licence
 
-[AGPL-3.0](LICENSE)
+[MIT](LICENSE)
