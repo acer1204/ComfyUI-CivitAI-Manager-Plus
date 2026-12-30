@@ -1,5 +1,5 @@
 [project]
-name = "comfyui-lora-manager-plus"
+name = "comfyui-civitai-manager-plus"
 description = "Manage LoRAs and other models inside ComfyUI: library, CivitAI browser, downloads with all example images, and a LoRA loader node with a searchable list."
 version = "0.1.0"
 license = { file = "LICENSE" }
@@ -8,7 +8,7 @@ requires-python = ">=3.10"
 dependencies = ['send2trash; sys_platform != "win32"']
 
 [project.urls]
-Repository = "https://github.com/acer1204/comfyui-lora-manager-plus"
+Repository = "https://github.com/acer1204/ComfyUI-CivitAI-Manager-Plus"
 
 [tool.comfy]
 DisplayName = "LoRA Manager Plus"

@@ -15,7 +15,7 @@
 
 ## 安裝
 
-1. 在 `ComfyUI/custom_nodes` 資料夾執行 `git clone https://github.com/acer1204/comfyui-lora-manager-plus`
+1. 在 `ComfyUI/custom_nodes` 資料夾執行 `git clone https://github.com/acer1204/ComfyUI-CivitAI-Manager-Plus`
 2. 重新啟動 ComfyUI
 
 Windows 不需要另外安裝套件。Linux 與 macOS 請在 ComfyUI 的 Python 環境執行 `pip install -r requirements.txt`，刪除的檔案才能移到垃圾桶。
@@ -118,7 +118,7 @@ Manage LoRAs and other models inside ComfyUI: see covers, find files, download f
 
 ## Installation
 
-1. Run `git clone https://github.com/acer1204/comfyui-lora-manager-plus` in `ComfyUI/custom_nodes`
+1. Run `git clone https://github.com/acer1204/ComfyUI-CivitAI-Manager-Plus` in `ComfyUI/custom_nodes`
 2. Restart ComfyUI
 
 Windows needs no extra packages. On Linux and macOS run `pip install -r requirements.txt` in the Python environment of ComfyUI, so that deleted files can go to the trash.
